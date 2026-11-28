@@ -8,9 +8,20 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { markContactedAction, markVideoSentAction, toggleAdChangeAction } from "@/app/actions/clients";
 import { formatDate, resolveNextContact, isNextContactOverdue } from "@/lib/date-utils";
+import { Breadcrumb } from "@/components/layout/breadcrumb";
+import { buildQueryString, parseListQuery } from "@/lib/list-query";
 
-export default async function ClientDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ClientDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { id } = await params;
+  const raw = await searchParams;
+  const query = buildQueryString(parseListQuery(raw, { sort: "name|asc" }));
+  const clientsHref = query ? `/clients?${query}` : "/clients";
   const session = await auth();
   const userId = session!.user!.id as string;
   const client = await prisma.client.findFirst({ where: { id, OR: [{ userId }, { vendorId: userId }] } });
@@ -21,6 +32,7 @@ export default async function ClientDetailPage({ params }: { params: Promise<{ i
 
   return (
     <div className="space-y-6">
+      <Breadcrumb items={[{ label: "Clientes", href: clientsHref }, { label: client.name }]} />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3 min-w-0">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary font-semibold">
@@ -56,7 +68,7 @@ export default async function ClientDetailPage({ params }: { params: Promise<{ i
             <div><div className="text-xs text-muted-foreground">CNPJ / CPF</div><div className="font-medium">{client.cnpj ?? "—"}</div></div>
             <div className="sm:col-span-2 lg:col-span-1"><div className="text-xs text-muted-foreground">Endereço</div><div className="font-medium">{client.address ?? "—"}</div></div>
             <div><div className="text-xs text-muted-foreground">E-mail</div><div className="font-medium">{client.email ?? "—"}</div></div>
-            <div><div className="text-xs text-muted-foreground">Vendedor / Representante</div><div className="font-medium">{client.responsible ?? "—"}</div></div>
+            <div><div className="text-xs text-muted-foreground">Responsável</div><div className="font-medium">{client.responsible ?? "—"}</div></div>
             <div><div className="text-xs text-muted-foreground">Contato responsável</div><div className="font-medium">{client.contactName ?? "—"}</div></div>
             <div><div className="text-xs text-muted-foreground">Cargo / Setor</div><div className="font-medium">{client.contactRole ?? "—"}</div></div>
             <div><div className="text-xs text-muted-foreground">Telefone / WhatsApp</div><div className="font-medium">{client.phone ? client.phone.replace(/\D/g, "").replace(/^(\d{2})(\d{4,5})(\d{4})$/, "($1) $2-$3") : "—"}</div></div>

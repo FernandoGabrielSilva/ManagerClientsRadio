@@ -96,7 +96,7 @@ export function DashboardReminders({ reminders }: { reminders: DashboardReminder
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Excluir lembrete</AlertDialogTitle>
-            <AlertDialogDescription>Deseja excluir este lembrete? Esta ação não pode ser desfeita.</AlertDialogDescription>
+            <AlertDialogDescription>Deseja excluir este lembrete? O lembrete será movido para a lixeira e poderá ser restaurado.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleting !== null}>Cancelar</AlertDialogCancel>

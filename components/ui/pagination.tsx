@@ -23,14 +23,14 @@ export function Pagination({
 }) {
   return (
     <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between pt-2">
-      <span className="text-sm text-muted-foreground">
-        Página {page} de {totalPages} ({totalItems} itens)
+      <span role="status" className="text-sm text-muted-foreground">
+        <span aria-current="page">Página {page}</span> de {totalPages} ({totalItems} itens)
       </span>
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex items-center gap-2">
           <span className="text-sm text-muted-foreground">Itens por página</span>
           <Select value={String(pageSize)} onValueChange={(value) => onPageSizeChange(Number(value))}>
-            <SelectTrigger className="h-8 w-[80px]">
+            <SelectTrigger className="h-8 w-[80px]" aria-label="Itens por página">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -42,10 +42,10 @@ export function Pagination({
             </SelectContent>
           </Select>
         </div>
-        <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => onPageChange(Math.max(1, page - 1))}>
+        <Button size="sm" variant="outline" aria-label="Ir para a página anterior" disabled={page <= 1} onClick={() => onPageChange(Math.max(1, page - 1))}>
           Anterior
         </Button>
-        <Button size="sm" variant="outline" disabled={page >= totalPages} onClick={() => onPageChange(Math.min(totalPages, page + 1))}>
+        <Button size="sm" variant="outline" aria-label="Ir para a próxima página" disabled={page >= totalPages} onClick={() => onPageChange(Math.min(totalPages, page + 1))}>
           Próxima
         </Button>
       </div>

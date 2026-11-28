@@ -15,7 +15,7 @@
 - `(public)`: `/privacidade`, `/termos`.
 - `api`: `auth/[...nextauth]`, `cron/notifications`, `google/sync`.
 
-Páginas principais: `/dashboard`, `/clients`, `/clients/new`, `/clients/[id]`, `/contracts`, `/contracts/new` (redirect), `/contracts/[id]`, `/reminders`, `/spreadsheet`, `/trash`, `/settings`, `/notifications`, `/calendar` (redirect para `/dashboard`).
+Páginas principais: `/dashboard`, `/clients`, `/clients/new`, `/clients/[id]`, `/contracts`, `/contracts/new` (redirect), `/contracts/[id]`, `/reminders`, `/spreadsheet`, `/trash`, `/settings`, `/notifications`, `/calendar` (redirect para `/dashboard#calendario`). O estado de busca/filtros/ordenação/paginação das listas vive na URL; `/settings?tab=` seleciona a aba.
 
 ## Auth & Proxy
 
@@ -33,7 +33,7 @@ Páginas principais: `/dashboard`, `/clients`, `/clients/new`, `/clients/[id]`, 
 
 ## Server Actions (`app/actions/*`)
 
-- `auth.ts`, `clients.ts`, `contracts.ts`, `reminders.ts`, `events.ts`, `notifications.ts`, `settings.ts`, `spreadsheet.ts`, `background-jobs.ts`, `trash.ts`.
+- `auth.ts`, `clients.ts`, `contracts.ts`, `reminders.ts` (inclui `bulkSetRemindersDoneAction`), `events.ts`, `notifications.ts`, `settings.ts`, `spreadsheet.ts`, `background-jobs.ts`, `trash.ts`.
 - Padrão: validar Zod → checar auth/ownership → mutar Prisma → `revalidatePath`.
 - Retorno: `{ success: true }` ou `{ error: "mensagem" }`.
 - Operações em lote recebem arrays de IDs e validam escopo.
@@ -44,7 +44,10 @@ Páginas principais: `/dashboard`, `/clients`, `/clients/new`, `/clients/[id]`, 
 - `spreadsheet.ts`: modelo de 6 abas, `OPTION_LISTS`, `SHEET_LABELS`, `diffDays`, `toDate`.
 - `export-excel.ts`, `export-workbook.ts`, `export-template.ts`: exportação XLSX/PDF.
 - `color-utils.ts`: presets de tema e `applyThemeColor` (hex → OKLCH).
-- `navigation.ts`: grupos/itens da navegação principal e `isNavItemActive`; fonte única usada por sidebar e menu mobile.
+- `navigation.ts`: grupos/itens da navegação principal e `isNavItemActive`; fonte única usada por sidebar e menu mobile (Carteira/Operação/Sistemas).
+- `list-query.ts`: parse/build do estado de listas na URL (`parseListQuery`, `buildQueryString`, `listQueryHref`).
+- `search.ts`: normalização de texto e busca por rótulos visíveis (`normalizeText`, `matchesQuery`).
+- `components/layout/breadcrumb.tsx` e `components/layout/view-tabs.tsx`: trilha de navegação e abas de visão compartilhadas.
 - `background-jobs.ts`: criação/execução de jobs.
 - `google-calendar.ts`: sincronização.
 

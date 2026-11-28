@@ -177,7 +177,7 @@ export function ClientForm({ client, onSuccess, onCancel }: { client?: Client; v
             <Input id="contactRole" {...register("contactRole")} />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="responsible" className="flex items-center gap-1.5"><Briefcase className="h-3.5 w-3.5" /> Vendedor / Representante</Label>
+            <Label htmlFor="responsible" className="flex items-center gap-1.5"><Briefcase className="h-3.5 w-3.5" /> Responsável</Label>
             <Input id="responsible" {...register("responsible")} placeholder="Digite o nome" />
           </div>
           <div className="space-y-2">

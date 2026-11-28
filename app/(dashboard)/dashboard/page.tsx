@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
@@ -25,6 +26,7 @@ import { DashboardReminders } from "@/components/dashboard/dashboard-reminders";
 import { DashboardMiddle } from "@/components/dashboard/dashboard-middle";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import { ContractDaysFilter } from "@/components/dashboard/contract-days-filter";
 import type { Client, Contract } from "@/generated/prisma/client";
 
@@ -32,6 +34,11 @@ type ContractWithClient = Contract & { client: Client };
 
 const CONTRACT_DAYS_OPTIONS = [5, 10, 15, 30, 60, 90] as const;
 const DEFAULT_CONTRACT_DAYS = 5;
+
+export const metadata: Metadata = {
+  title: "Dashboard | Raysse Manager",
+  description: "Visão geral de clientes, contratos, lembretes e agenda.",
+};
 
 function formatPiNumber(number: string | null): string {
   if (!number) return "PI —";
@@ -83,6 +90,7 @@ export default async function DashboardPage({
         ? { deletedAt: null, archivedAt: null }
         : { vendorId: userId, deletedAt: null, archivedAt: null },
     include: { client: true },
+    orderBy: [{ endDate: "asc" }, { id: "asc" }],
   });
   const reminders = await prisma.reminder.findMany({
     where: role === "admin" ? { deletedAt: null } : { userId, deletedAt: null },
@@ -124,17 +132,21 @@ export default async function DashboardPage({
     new Date(todayUtc.getTime() + 86400000 - 1).toISOString(),
   );
   const pendingActionEvents = todayEvents.filter(
-    (event) => event.clientId && isManagedClientEventTitle(event.title),
+    (event) => !event.clientId || isManagedClientEventTitle(event.title),
   );
   const expiring = contracts
     .filter((c: ContractWithClient) => {
       const days = diffDays(c.endDate) ?? 0;
-      return days >= 0 && days <= maxDays;
+      return days <= maxDays;
     })
     .sort(
       (a, b) =>
-        new Date(a.endDate).getTime() - new Date(b.endDate).getTime(),
+        new Date(a.endDate).getTime() - new Date(b.endDate).getTime() ||
+        a.id.localeCompare(b.id),
     );
+  const hasOverdueContracts = expiring.some(
+    (c: ContractWithClient) => (diffDays(c.endDate) ?? 0) < 0,
+  );
   const activeCount = clients.filter(
     (c: Client) => c.contractStatus === "active",
   ).length;
@@ -188,7 +200,7 @@ export default async function DashboardPage({
       tone: "text-destructive",
     },
     {
-      label: "Contratos a vencer",
+      label: "A vencer e vencidos",
       value: expiring.length,
       icon: FileText,
       tone: "text-amber-500",
@@ -288,11 +300,18 @@ export default async function DashboardPage({
                       else if (event.title.startsWith("Último contato:")) label = `Último contato com ${client?.name ?? "Cliente"}`;
                       else if (event.title.startsWith("Próximo contato:")) label = `Próximo contato com ${client?.name ?? "Cliente"}`;
                       else if (event.title.startsWith("Próxima ação:")) label = `Próxima ação: ${client?.nextAction ?? "Visita"} · ${client?.name ?? "Cliente"}`;
+                      const href = event.clientId
+                        ? `/clients/${event.clientId}`
+                        : event.type === "custom" ||
+                            event.title.startsWith("Agenda:") ||
+                            event.title.startsWith("Próxima ação:")
+                          ? "/dashboard#calendario"
+                          : "/reminders";
 
                       return (
                         <Link
                           key={event.id}
-                          href={`/clients/${event.clientId}`}
+                          href={href}
                           className="flex items-center gap-3 px-4 py-3 text-sm transition-colors hover:bg-muted/50"
                         >
                           <Icon className={`h-4 w-4 shrink-0 ${iconTone}`} />
@@ -324,14 +343,25 @@ export default async function DashboardPage({
         <section className="space-y-3">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <h2 className="text-sm font-semibold text-foreground/80">Contratos</h2>
-            <ContractDaysFilter days={maxDays} options={CONTRACT_DAYS_OPTIONS} />
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              {hasOverdueContracts && (
+                <Link
+                  href="/contracts"
+                  className={buttonVariants({ variant: "outline", size: "sm" })}
+                >
+                  Ver todos os contratos
+                </Link>
+              )}
+              <ContractDaysFilter days={maxDays} options={CONTRACT_DAYS_OPTIONS} />
+            </div>
           </div>
           <Card>
             <CardContent className="p-0">
               {expiring.length === 0 ? (
-                <p className="p-8 text-sm text-muted-foreground text-center">
-                  Nenhum contrato vence em até {maxDays} dias.
-                </p>
+                <div className="space-y-1 p-8 text-sm text-muted-foreground text-center">
+                  <p>Nenhum contrato encontrado.</p>
+                  <p>A vencer e vencidos em até {maxDays} dias.</p>
+                </div>
               ) : (
                 <div
                   role="region"

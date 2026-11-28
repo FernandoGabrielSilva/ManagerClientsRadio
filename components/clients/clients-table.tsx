@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { CheckCircle2, Pencil } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -22,71 +23,154 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ClientForm } from "@/components/clients/client-form";
-import { Pencil, CheckCircle2 } from "lucide-react";
-import { resolveNextContact, isNextContactOverdue, formatDate, weekdayLabel } from "@/lib/date-utils";
 import { toast } from "@/components/ui/toast";
-import { archiveClientsAction, deleteClientsAction, restoreClientsAction, permanentDeleteClientsAction, markNextContactDoneAction } from "@/app/actions/clients";
+import { resolveNextContact, isNextContactOverdue, formatDate, weekdayLabel } from "@/lib/date-utils";
+import { buildQueryString, listQueryHref, type ListQuery } from "@/lib/list-query";
+import { matchesQuery } from "@/lib/search";
+import {
+  archiveClientsAction,
+  deleteClientsAction,
+  restoreClientsAction,
+  markNextContactDoneAction,
+} from "@/app/actions/clients";
 import type { Client } from "@/generated/prisma/client";
+
 type ClientRow = Client & { vendor?: { name: string | null } | null };
 
+type ConfirmType = "archive" | "delete" | "restore" | "";
 
-export function ClientsTable({ clients, vendorList = [], view = "active" }: { clients: ClientRow[]; view?: string; vendorList?: { id: string; name: string | null }[] }) {
+function resolveStatus(c: ClientRow) {
+  return (c.commercialStatus ?? c.contractStatus ?? "") as string;
+}
+
+function compareNullableDate(a: Date | string | null | undefined, b: Date | string | null | undefined, dir: "asc" | "desc") {
+  const aTime = a ? new Date(a).getTime() : null;
+  const bTime = b ? new Date(b).getTime() : null;
+  if (aTime === null && bTime === null) return 0;
+  if (aTime === null) return 1;
+  if (bTime === null) return -1;
+  return dir === "desc" ? bTime - aTime : aTime - bTime;
+}
+
+export function ClientsTable({
+  clients,
+  vendorList = [],
+  initialQuery,
+}: {
+  clients: ClientRow[];
+  vendorList?: { id: string; name: string | null }[];
+  initialQuery: ListQuery;
+}) {
   const router = useRouter();
-  const [query, setQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [vendorFilter, setVendorFilter] = useState("all");
-  const [sort, setSort] = useState("name|asc");
+  const [query, setQuery] = useState(initialQuery.q);
+  const [statusFilter, setStatusFilter] = useState(initialQuery.status);
+  const [vendorFilter, setVendorFilter] = useState(initialQuery.vendor);
+  const [sort, setSort] = useState(initialQuery.sort);
+  const [page, setPage] = useState(initialQuery.page);
+  const [pageSize, setPageSize] = useState(initialQuery.pageSize || DEFAULT_PAGE_SIZE);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [confirm, setConfirm] = useState<{ type: string; open: boolean }>({ type: "", open: false });
+  const [confirm, setConfirm] = useState<{ type: ConfirmType; open: boolean }>({ type: "", open: false });
   const [editClient, setEditClient] = useState<ClientRow | null>(null);
   const [loading, setLoading] = useState(false);
   const [nextContactBusyId, setNextContactBusyId] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressFired = useRef(false);
   const longPressStart = useRef<{ x: number; y: number } | null>(null);
+
+  const view = initialQuery.view === "archived" ? "archived" : "active";
+
+  function syncUrl(patch: Partial<ListQuery>) {
+    const merged: Partial<ListQuery> = {
+      q: query,
+      view,
+      status: statusFilter,
+      vendor: vendorFilter,
+      sort,
+      page,
+      pageSize,
+      ...patch,
+    };
+    router.replace(listQueryHref("/clients", merged), { scroll: false });
+  }
 
   async function completeNextContact(id: string) {
     setNextContactBusyId(id);
     try {
       const res = await markNextContactDoneAction(id);
-      if (!res?.success) toast.add({ title: "Erro", description: "Não foi possível concluir o contato." });
-      else {
-        toast.add({ title: "Próximo contato", description: "Contato marcado como concluído." });
+      if (!res?.success) {
+        toast.add({
+          type: "error",
+          title: "Não foi possível concluir o contato",
+          description: "Tente novamente.",
+        });
+      } else {
+        toast.add({ type: "success", title: "Contato concluído", description: "O próximo contato foi atualizado." });
         router.refresh();
       }
     } catch (error) {
-      toast.add({ title: "Erro", description: error instanceof Error ? error.message : "Erro inesperado." });
+      toast.add({
+        type: "error",
+        title: "Não foi possível concluir o contato",
+        description: error instanceof Error ? error.message : "Erro inesperado.",
+      });
     } finally {
       setNextContactBusyId(null);
     }
   }
 
-  const statuses = useMemo(() => Array.from(new Set(clients.map((c) => (c.commercialStatus ?? c.contractStatus) as string).filter(Boolean))), [clients]);
-  const vendors = useMemo(() => Array.from(new Set(clients.map((c) => (c.responsible ?? c.vendor?.name ?? "") as string).filter(Boolean))), [clients]);
+  const statuses = useMemo(
+    () => Array.from(new Set(clients.map((c) => resolveStatus(c)).filter(Boolean))),
+    [clients],
+  );
+  const vendors = useMemo(
+    () =>
+      Array.from(
+        new Set(clients.map((c) => String(c.responsible ?? c.vendor?.name ?? "")).filter(Boolean)),
+      ),
+    [clients],
+  );
 
   const filtered = clients
     .filter((c) => {
-      const q = query.trim().toLowerCase();
-      if (q && ![c.name, c.responsible, c.commercialStatus, c.contactName, c.phone, c.email].some((v) => String(v ?? "").toLowerCase().includes(q))) return false;
-      if (statusFilter !== "all" && (c.commercialStatus ?? c.contractStatus) !== statusFilter) return false;
-      if (vendorFilter !== "all" && (c.responsible ?? c.vendor?.name) !== vendorFilter) return false;
+      const resolved = resolveStatus(c);
+      if (
+        !matchesQuery(query, [
+          c.name,
+          c.tradeName,
+          c.cnpj,
+          c.responsible,
+          resolved,
+          c.contactName,
+          c.phone,
+          c.email,
+          c.nextAction,
+          c.notes,
+        ])
+      ) {
+        return false;
+      }
+      if (statusFilter !== "all" && resolved !== statusFilter) return false;
+      if (vendorFilter !== "all" && String(c.responsible ?? c.vendor?.name ?? "") !== vendorFilter) return false;
       return true;
     })
     .sort((a, b) => {
-      const [field, dir] = sort.split("|");
+      const [field, dirRaw] = sort.split("|");
+      const dir = dirRaw === "desc" ? "desc" : "asc";
       let cmp = 0;
-      if (field === "lastContact") cmp = new Date(a.lastContactAt ?? 0).getTime() - new Date(b.lastContactAt ?? 0).getTime();
-      else if (field === "nextAction") cmp = new Date(a.nextActionDate ?? 0).getTime() - new Date(b.nextActionDate ?? 0).getTime();
-      else if (field === "value") cmp = (a.contractValue ?? 0) - (b.contractValue ?? 0);
-      else cmp = a.name.localeCompare(b.name);
-      return dir === "desc" ? -cmp : cmp;
+      if (field === "lastContact") {
+        cmp = compareNullableDate(a.lastContactAt, b.lastContactAt, dir);
+      } else if (field === "nextAction") {
+        cmp = compareNullableDate(a.nextActionDate, b.nextActionDate, dir);
+      } else if (field === "value") {
+        cmp = (a.contractValue ?? 0) - (b.contractValue ?? 0);
+        if (dir === "desc") cmp = -cmp;
+      } else {
+        cmp = a.name.localeCompare(b.name, "pt-BR");
+        if (dir === "desc") cmp = -cmp;
+      }
+      if (cmp !== 0) return cmp;
+      return a.id.localeCompare(b.id);
     });
-
-  if (clients.length === 0) {
-    return <div className="border rounded-lg p-10 text-sm text-muted-foreground text-center">Nenhum cliente cadastrado.</div>;
-  }
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, totalPages);
@@ -104,16 +188,22 @@ export function ClientsTable({ clients, vendorList = [], view = "active" }: { cl
 
   function toggle(id: string) {
     const next = new Set(selected);
-    if (next.has(id)) next.delete(id); else next.add(id);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
     setSelected(next);
   }
 
   function clearLongPress() {
-    if (longPressTimer.current) { clearTimeout(longPressTimer.current); longPressTimer.current = null; }
+    if (longPressTimer.current) {
+      clearTimeout(longPressTimer.current);
+      longPressTimer.current = null;
+    }
     longPressStart.current = null;
   }
+
   function onRowPointerDown(e: React.PointerEvent, id: string) {
     if (e.button !== 0) return;
+    if (e.pointerType !== "touch") return;
     if ((e.target as HTMLElement).closest("button, a, input, [role='checkbox'], [data-slot='checkbox']")) return;
     longPressFired.current = false;
     longPressStart.current = { x: e.clientX, y: e.clientY };
@@ -127,43 +217,104 @@ export function ClientsTable({ clients, vendorList = [], view = "active" }: { cl
       });
     }, 450);
   }
+
   function onRowPointerMove(e: React.PointerEvent) {
     if (!longPressStart.current) return;
     const dx = e.clientX - longPressStart.current.x;
     const dy = e.clientY - longPressStart.current.y;
     if (Math.hypot(dx, dy) > 8) clearLongPress();
   }
-  function onRowPointerUp() { clearLongPress(); }
-  function onRowClick(id: string) {
-    if (longPressFired.current) { longPressFired.current = false; return; }
-    router.push(`/clients/${id}`);
+
+  function onRowPointerUp() {
+    clearLongPress();
   }
 
-  const labels: Record<string, string> = {
-    archive: "arquivar",
-    delete: "mover para a lixeira",
-    restore: "restaurar",
-    purge: "excluir permanentemente",
+  function detailHref(id: string) {
+    return `/clients/${id}?${buildQueryString({ q: query, view, status: statusFilter, vendor: vendorFilter, sort, page: currentPage, pageSize })}`;
+  }
+
+  function onRowClick(id: string) {
+    if (longPressFired.current) {
+      longPressFired.current = false;
+      return;
+    }
+    router.push(detailHref(id));
+  }
+
+  function clearFilters() {
+    setQuery("");
+    setStatusFilter("all");
+    setVendorFilter("all");
+    setSort("name|asc");
+    setPage(1);
+    setPageSize(DEFAULT_PAGE_SIZE);
+    setSelected(new Set());
+    syncUrl({ q: "", status: "all", vendor: "all", sort: "name|asc", page: 1, pageSize: DEFAULT_PAGE_SIZE, view });
+  }
+
+  const confirmConfig: Record<
+    Exclude<ConfirmType, "">,
+    { title: string; description: string; action: string; destructive: boolean }
+  > = {
+    archive: {
+      title: `Arquivar ${selected.size} ${selected.size === 1 ? "cliente" : "clientes"}?`,
+      description: "Voltarão para Ativos.",
+      action: "Arquivar",
+      destructive: false,
+    },
+    delete: {
+      title: `Mover ${selected.size} ${selected.size === 1 ? "cliente" : "clientes"} para a lixeira?`,
+      description: "Poderão ser restaurados em /trash.",
+      action: "Mover para a lixeira",
+      destructive: false,
+    },
+    restore: {
+      title: `Restaurar ${selected.size} ${selected.size === 1 ? "cliente" : "clientes"}?`,
+      description: "Voltarão para a visão ativa.",
+      action: "Restaurar",
+      destructive: false,
+    },
   };
 
   async function runAction() {
+    const type = confirm.type;
+    if (!type) return;
     setLoading(true);
     const ids = [...selected];
+    const count = ids.length;
+    const plural = count === 1 ? "cliente" : "clientes";
     try {
-      if (confirm.type === "archive") await archiveClientsAction(ids);
-      else if (confirm.type === "delete") await deleteClientsAction(ids);
-      else if (confirm.type === "restore") await restoreClientsAction(ids);
-      else if (confirm.type === "purge") await permanentDeleteClientsAction(ids);
-      toast.add({ title: "Concluído" });
+      if (type === "archive") {
+        await archiveClientsAction(ids);
+        toast.add({ type: "success", title: `${count} ${plural} ${count === 1 ? "arquivado" : "arquivados"}.` });
+      } else if (type === "delete") {
+        await deleteClientsAction(ids);
+        toast.add({ type: "success", title: `${count} ${plural} ${count === 1 ? "movido" : "movidos"} para a lixeira.` });
+      } else if (type === "restore") {
+        await restoreClientsAction(ids);
+        toast.add({ type: "success", title: `${count} ${plural} ${count === 1 ? "restaurado" : "restaurados"}.` });
+      }
       setSelected(new Set());
       router.refresh();
     } catch (error) {
-      toast.add({ title: "Erro", description: error instanceof Error ? error.message : "Erro inesperado." });
+      const actionLabel =
+        type === "archive"
+          ? "arquivar os clientes"
+          : type === "delete"
+            ? "mover os clientes para a lixeira"
+            : "restaurar os clientes";
+      toast.add({
+        type: "error",
+        title: `Não foi possível ${actionLabel}.`,
+        description: error instanceof Error ? error.message : "Erro inesperado.",
+      });
     } finally {
       setLoading(false);
       setConfirm({ type: "", open: false });
     }
   }
+
+  const hasActiveFilters = query.trim() !== "" || statusFilter !== "all" || vendorFilter !== "all";
 
   return (
     <div className="p-4 space-y-3">
@@ -173,30 +324,64 @@ export function ClientsTable({ clients, vendorList = [], view = "active" }: { cl
           aria-label="Pesquisar clientes"
           placeholder="Pesquisar clientes..."
           value={query}
-          onChange={(e) => { setQuery(e.target.value); setPage(1); }}
+          onChange={(e) => {
+            const value = e.target.value;
+            setQuery(value);
+            setPage(1);
+            syncUrl({ q: value, page: 1 });
+          }}
           className="w-full sm:max-w-xs"
         />
-        <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v ?? "all"); setPage(1); }}>
+        <Select
+          value={statusFilter}
+          onValueChange={(v) => {
+            const value = v ?? "all";
+            setStatusFilter(value);
+            setPage(1);
+            syncUrl({ status: value, page: 1 });
+          }}
+        >
           <SelectTrigger className="w-full sm:w-44" aria-label="Filtrar por situação comercial">
             <SelectValue placeholder="Todas situações" />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">Todas situações</SelectItem>
-            {statuses.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+            {statuses.map((s) => (
+              <SelectItem key={s} value={s}>
+                {s}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
-        <Select value={vendorFilter} onValueChange={(v) => { setVendorFilter(v ?? "all"); setPage(1); }}>
+        <Select
+          value={vendorFilter}
+          onValueChange={(v) => {
+            const value = v ?? "all";
+            setVendorFilter(value);
+            setPage(1);
+            syncUrl({ vendor: value, page: 1 });
+          }}
+        >
           <SelectTrigger className="w-full sm:w-44" aria-label="Filtrar por responsável">
             <SelectValue placeholder="Todos responsáveis" />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">Todos responsáveis</SelectItem>
-            {vendors.map((v) => <SelectItem key={v} value={v}>{v}</SelectItem>)}
+            {vendors.map((v) => (
+              <SelectItem key={v} value={v}>
+                {v}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
         <SortFilter
           value={sort}
-          onChange={(v) => { setSort(v ?? "name|asc"); setPage(1); }}
+          onChange={(v) => {
+            const value = v ?? "name|asc";
+            setSort(value);
+            setPage(1);
+            syncUrl({ sort: value, page: 1 });
+          }}
           fields={[
             { value: "name", label: "Nome" },
             { value: "lastContact", label: "Último contato" },
@@ -207,28 +392,39 @@ export function ClientsTable({ clients, vendorList = [], view = "active" }: { cl
         />
         {selected.size > 0 && (
           <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-            <span className="text-sm text-muted-foreground">{selected.size} selecionado(s)</span>
-            <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Limpar seleção</Button>
+            <span className="text-sm text-muted-foreground">
+              {selected.size} {selected.size === 1 ? "selecionado" : "selecionados"}
+            </span>
+            <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+              Limpar seleção
+            </Button>
             {view === "active" && (
               <>
-                <Button size="sm" variant="outline" onClick={() => setConfirm({ type: "archive", open: true })}>Arquivar</Button>
-                <Button size="sm" variant="destructive" onClick={() => setConfirm({ type: "delete", open: true })}>Apagar</Button>
+                <Button size="sm" variant="outline" onClick={() => setConfirm({ type: "archive", open: true })}>
+                  Arquivar
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setConfirm({ type: "delete", open: true })}>
+                  Mover para a lixeira
+                </Button>
               </>
             )}
             {view === "archived" && (
               <>
-                <Button size="sm" variant="outline" onClick={() => setConfirm({ type: "restore", open: true })}>Restaurar</Button>
-                <Button size="sm" variant="destructive" onClick={() => setConfirm({ type: "delete", open: true })}>Apagar</Button>
-              </>
-            )}
-            {view === "trash" && (
-              <>
-                <Button size="sm" variant="outline" onClick={() => setConfirm({ type: "restore", open: true })}>Restaurar</Button>
-                <Button size="sm" variant="destructive" onClick={() => setConfirm({ type: "purge", open: true })}>Excluir permanentemente</Button>
+                <Button size="sm" variant="outline" onClick={() => setConfirm({ type: "restore", open: true })}>
+                  Restaurar
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setConfirm({ type: "delete", open: true })}>
+                  Mover para a lixeira
+                </Button>
               </>
             )}
           </div>
         )}
+      </div>
+
+      <div className="text-sm text-muted-foreground" role="status">
+        {filtered.length} {filtered.length === 1 ? "cliente" : "clientes"}
+        {hasActiveFilters ? ` de ${clients.length}` : ""}
       </div>
 
       <div
@@ -254,7 +450,9 @@ export function ClientsTable({ clients, vendorList = [], view = "active" }: { cl
               <TableHead>Vídeo</TableHead>
               <TableHead>Último contato</TableHead>
               <TableHead className="text-right">Próximo contato</TableHead>
-              <TableHead className="w-10 text-right"><span className="sr-only">Ações</span></TableHead>
+              <TableHead className="w-10 text-right">
+                <span className="sr-only">Ações</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -268,7 +466,9 @@ export function ClientsTable({ clients, vendorList = [], view = "active" }: { cl
                 onPointerUp={onRowPointerUp}
                 onPointerCancel={onRowPointerUp}
                 onPointerLeave={onRowPointerUp}
-                onContextMenu={(e) => { if (longPressTimer.current || selected.size > 0) e.preventDefault(); }}
+                onContextMenu={(e) => {
+                  if (longPressTimer.current || selected.size > 0) e.preventDefault();
+                }}
               >
                 <TableCell onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
                   <Checkbox
@@ -277,11 +477,7 @@ export function ClientsTable({ clients, vendorList = [], view = "active" }: { cl
                     aria-label={`Selecionar cliente ${c.name}`}
                   />
                 </TableCell>
-                <TableCell
-                  className="font-medium"
-                  onClick={(e) => e.stopPropagation()}
-                  onPointerDown={(e) => e.stopPropagation()}
-                >
+                <TableCell className="font-medium" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
                   <button
                     type="button"
                     aria-label={`Abrir cliente ${c.name}`}
@@ -292,7 +488,11 @@ export function ClientsTable({ clients, vendorList = [], view = "active" }: { cl
                   </button>
                 </TableCell>
                 <TableCell className="text-muted-foreground">{c.responsible ?? "—"}</TableCell>
-                <TableCell><Badge variant="outline" className="font-normal">{c.commercialStatus ?? c.contractStatus ?? "—"}</Badge></TableCell>
+                <TableCell>
+                  <Badge variant="outline" className="font-normal">
+                    {resolveStatus(c) || "—"}
+                  </Badge>
+                </TableCell>
                 <TableCell className="text-muted-foreground">
                   <div className="flex flex-col">
                     <span>{c.nextAction ?? "—"}</span>
@@ -303,11 +503,7 @@ export function ClientsTable({ clients, vendorList = [], view = "active" }: { cl
                   {c.videoFrequency === "monthly" ? "Mensal" : weekdayLabel(c.videoWeekday)}
                 </TableCell>
                 <TableCell className="text-muted-foreground tabular-nums">{formatDate(c.lastContactAt)}</TableCell>
-                <TableCell
-                  className="text-right tabular-nums"
-                  onClick={(e) => e.stopPropagation()}
-                  onPointerDown={(e) => e.stopPropagation()}
-                >
+                <TableCell className="text-right tabular-nums" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
                   <div className="flex flex-col items-end gap-1">
                     <span>{formatDate(resolveNextContact(c))}</span>
                     {isNextContactOverdue(c) && (
@@ -319,7 +515,10 @@ export function ClientsTable({ clients, vendorList = [], view = "active" }: { cl
                           className="h-7"
                           disabled={nextContactBusyId === c.id}
                           aria-label={`Concluir próximo contato de ${c.name}`}
-                          onClick={async (e) => { e.stopPropagation(); await completeNextContact(c.id); }}
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            await completeNextContact(c.id);
+                          }}
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" />
                         </Button>
@@ -328,12 +527,7 @@ export function ClientsTable({ clients, vendorList = [], view = "active" }: { cl
                   </div>
                 </TableCell>
                 <TableCell onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    aria-label={`Editar cliente ${c.name}`}
-                    onClick={() => setEditClient(c)}
-                  >
+                  <Button size="sm" variant="ghost" aria-label={`Editar cliente ${c.name}`} onClick={() => setEditClient(c)}>
                     <Pencil className="h-4 w-4" />
                   </Button>
                 </TableCell>
@@ -344,7 +538,20 @@ export function ClientsTable({ clients, vendorList = [], view = "active" }: { cl
       </div>
 
       {filtered.length === 0 && (
-        <div className="border rounded-lg p-10 text-sm text-muted-foreground text-center">Nenhum cliente encontrado.</div>
+        <div className="border rounded-lg p-10 text-sm text-muted-foreground text-center space-y-3">
+          <p>
+            {clients.length === 0
+              ? "Nenhum cliente cadastrado."
+              : query.trim()
+                ? `Nenhum cliente encontrado para "${query.trim()}".`
+                : "Nenhum cliente encontrado com os filtros selecionados."}
+          </p>
+          {clients.length > 0 && hasActiveFilters && (
+            <Button variant="ghost" onClick={clearFilters}>
+              Limpar busca e filtros
+            </Button>
+          )}
+        </div>
       )}
 
       {filtered.length > 0 && (
@@ -353,14 +560,25 @@ export function ClientsTable({ clients, vendorList = [], view = "active" }: { cl
           totalPages={totalPages}
           pageSize={pageSize}
           totalItems={filtered.length}
-          onPageChange={setPage}
-          onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
+          onPageChange={(nextPage) => {
+            setPage(nextPage);
+            setSelected(new Set());
+            syncUrl({ page: nextPage });
+          }}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setPage(1);
+            setSelected(new Set());
+            syncUrl({ pageSize: size, page: 1 });
+          }}
         />
       )}
 
       <Dialog open={!!editClient} onOpenChange={(o) => { if (!o) setEditClient(null); }}>
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader><DialogTitle>Editar cliente</DialogTitle></DialogHeader>
+          <DialogHeader>
+            <DialogTitle>Editar cliente</DialogTitle>
+          </DialogHeader>
           {editClient && <ClientForm client={editClient} vendors={vendorList} onSuccess={() => setEditClient(null)} />}
         </DialogContent>
       </Dialog>
@@ -368,15 +586,19 @@ export function ClientsTable({ clients, vendorList = [], view = "active" }: { cl
       <AlertDialog open={confirm.open} onOpenChange={(o) => setConfirm((prev) => ({ ...prev, open: o }))}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Confirmar ação</AlertDialogTitle>
+            <AlertDialogTitle>{confirm.type ? confirmConfig[confirm.type].title : "Confirmar ação"}</AlertDialogTitle>
             <AlertDialogDescription>
-              Deseja {labels[confirm.type]} {selected.size} item(ns)?
+              {confirm.type ? confirmConfig[confirm.type].description : "Confirme a ação desejada."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={loading}>Cancelar</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={runAction} disabled={loading}>
-              {loading ? "Processando..." : "Confirmar"}
+            <AlertDialogAction
+              variant={confirm.type && confirmConfig[confirm.type].destructive ? "destructive" : "default"}
+              onClick={runAction}
+              disabled={loading}
+            >
+              {loading ? "Processando..." : confirm.type ? confirmConfig[confirm.type].action : "Confirmar"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

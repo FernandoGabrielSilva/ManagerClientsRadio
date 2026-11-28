@@ -13,22 +13,47 @@ export type SortFilterProps = {
 };
 
 export function SortFilter({ value, onChange, fields, triggerLabel = "Ordenar" }: SortFilterProps) {
-  const [field, dir] = value.split("|");
+  const separatorIndex = value?.indexOf("|") ?? -1;
+  const selectedField = separatorIndex >= 0 ? value.slice(0, separatorIndex) : "";
+  const dir = separatorIndex >= 0 && value.slice(separatorIndex + 1) === "desc" ? "desc" : "asc";
+  const field = selectedField || fields[0]?.value || "";
+  const activeField = fields.find((f) => f.value === selectedField);
+  const selectedValue = activeField ? `field:${activeField.value}` : "default";
+
+  function handleValueChange(selected: string | null) {
+    if (!selected || selected === "default") {
+      onChange(null);
+      return;
+    }
+    if (selected.startsWith("field:")) {
+      onChange(`${selected.slice("field:".length)}|${dir}`);
+      return;
+    }
+    if (selected === "dir:asc" || selected === "dir:desc") {
+      onChange(`${field}|${selected.slice("dir:".length)}`);
+    }
+  }
+
   return (
-    <Select onValueChange={onChange} value={value}>
+    <Select onValueChange={handleValueChange} value={selectedValue}>
       <SelectTrigger className="w-[170px]">
         <div className="flex gap-2 items-center">
           <ChartNoAxesGantt size={15} />
-          <SelectValue placeholder={triggerLabel}>{triggerLabel}</SelectValue>
+          <SelectValue placeholder={triggerLabel} />
         </div>
       </SelectTrigger>
       <SelectContent>
         <div className="px-2 py-1 text-sm font-medium text-muted-foreground">Ordenar Por</div>
         <div className="space-y-1">
+          <SelectItem value="default">
+            <div className="flex gap-2 items-center">
+              <Text size={15} /> Padrão
+            </div>
+          </SelectItem>
           {fields.map((f) => {
             const Icon = f.icon ?? Text;
             return (
-              <SelectItem key={f.value} value={`${f.value}|${dir}`}>
+              <SelectItem key={f.value} value={`field:${f.value}`}>
                 <div className="flex gap-2 items-center">
                   <Icon size={15} /> {f.label}
                 </div>
@@ -38,12 +63,12 @@ export function SortFilter({ value, onChange, fields, triggerLabel = "Ordenar" }
         </div>
         <div className="px-2 py-1 text-sm font-medium text-muted-foreground">Direção</div>
         <div className="space-y-1">
-          <SelectItem value={`${field}|asc`}>
+          <SelectItem value="dir:asc">
             <div className="flex gap-2 items-center">
               <ArrowUpAZ size={15} /> Crescente
             </div>
           </SelectItem>
-          <SelectItem value={`${field}|desc`}>
+          <SelectItem value="dir:desc">
             <div className="flex gap-2 items-center">
               <ArrowDownZA size={15} /> Decrescente
             </div>

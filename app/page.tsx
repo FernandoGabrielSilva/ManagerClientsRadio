@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 export default function Home() {
   return (
-    <main className="min-h-screen bg-background text-foreground">
+    <main id="conteudo-principal" className="min-h-screen bg-background text-foreground">
       <section className="mx-auto max-w-4xl px-6 py-16 space-y-8">
         <div className="space-y-3">
           <h1 className="text-4xl font-bold tracking-tight">Raysse Manager</h1>

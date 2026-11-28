@@ -2,7 +2,27 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/db";
 import { SettingsView } from "@/components/settings/settings-view";
 
-export default async function SettingsPage() {
+const SETTINGS_TAB_KEYS = [
+  "profile",
+  "password",
+  "theme",
+  "integrations",
+  "notifications",
+  "tasks",
+  "users",
+] as const;
+
+export default async function SettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const raw = await searchParams;
+  const rawTab = Array.isArray(raw.tab) ? raw.tab[0] : raw.tab;
+  // Deep-links antigos usavam "jobs" para a aba de processos em segundo plano.
+  const initialTab =
+    rawTab === "jobs" ? "tasks" : SETTINGS_TAB_KEYS.find((key) => key === rawTab);
+
   const session = await auth();
   const user = await prisma.user.findUnique({
     where: { id: session!.user!.id as string },
@@ -36,5 +56,5 @@ export default async function SettingsPage() {
     role: user.role,
     hasPassword,
     autoClearCompletedJobs: user.autoClearCompletedJobs,
-  }} users={users} notifications={notifications} />;
+  }} users={users} notifications={notifications} initialTab={initialTab} />;
 }

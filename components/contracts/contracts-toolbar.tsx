@@ -1,7 +1,7 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
 import { ExportButton, WorkbookImportButton, ExportPdfButton } from "@/components/import-export";
 import { getAllContractsForExportAction } from "@/app/actions/contracts";
 import { startImportWorkbookJobAction } from "@/app/actions/spreadsheet";
@@ -9,20 +9,75 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ContractForm } from "@/components/contracts/contract-form";
 import { toast } from "@/components/ui/toast";
-import Link from "next/link";
 import { Plus, FileText as FileTextIcon } from "lucide-react";
+import { ViewTabs } from "@/components/layout/view-tabs";
+import type { ListQuery } from "@/lib/list-query";
+import { buildQueryString } from "@/lib/list-query";
+import { matchesQuery, normalizeText } from "@/lib/search";
+import { differenceInDays } from "date-fns";
 import { diffDays, formatDateBR, normalizeHeader, renewalAlert, toDate, visualContractStatus } from "@/lib/spreadsheet";
 
-export function ContractsToolbar({ contracts, exportContracts, clients = [], view = "active" }: { contracts: Array<Record<string, unknown>>; exportContracts?: Array<Record<string, unknown>>; clients?: { id: string; name: string }[]; view?: string }) {
+function normalizeStatusFilter(value: string): string | null {
+  const key = normalizeText(value).replace(/[\s_-]+/g, " ");
+  if (!key || key === "all" || key === "todos status" || key === "todas situacoes") return null;
+  if (key === "active" || key === "ativo") return "Ativo";
+  if (key === "near expiry" || key === "near" || key === "perto de vencer") return "Perto de Vencer";
+  if (key === "expired" || key === "vencido") return "Vencido";
+  return null;
+}
+
+export function ContractsToolbar({
+  contracts,
+  exportContracts,
+  clients = [],
+  initialQuery,
+}: {
+  contracts: Array<Record<string, unknown>>;
+  exportContracts?: Array<Record<string, unknown>>;
+  clients?: { id: string; name: string }[];
+  initialQuery: ListQuery;
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
 
+  const viewLabel = initialQuery.view === "archived" ? "arquivados" : "ativos";
+  const hasFilters = Boolean(normalizeText(initialQuery.q) || initialQuery.status !== "all" || initialQuery.type !== "all");
+
+  const filteredCount = useMemo(() => {
+    if (!hasFilters) return contracts.length;
+    const wantedStatus = normalizeStatusFilter(initialQuery.status);
+    return contracts.filter((raw) => {
+      const c = raw as Record<string, unknown>;
+      const client = c.client as { name?: string | null } | null | undefined;
+      const vendor = c.vendor as { name?: string | null } | null | undefined;
+      const days = c.endDate == null ? NaN : differenceInDays(new Date(c.endDate as string | Date), new Date());
+      const status = days < 0 ? "Vencido" : days <= 30 ? "Perto de Vencer" : "Ativo";
+      if (!matchesQuery(initialQuery.q, [
+        c.number,
+        c.clientName,
+        client?.name,
+        c.sellerName,
+        vendor?.name,
+        c.program,
+        c.mediaType,
+        c.notes,
+        c.paymentInfo,
+        status,
+      ])) return false;
+      if (initialQuery.type !== "all" && c.mediaType !== initialQuery.type) return false;
+      if (wantedStatus && status !== wantedStatus) return false;
+      return true;
+    }).length;
+  }, [contracts, hasFilters, initialQuery.q, initialQuery.status, initialQuery.type]);
+
+  const viewHref = (view: "active" | "archived") => `/contracts?${buildQueryString({ ...initialQuery, view })}`;
+
   const exportHeaders = [
     "Nº Contrato / PI",
     "Cliente / Anunciante",
-    "Vendedor Responsável",
+    "Responsável",
     "Programa / Faixa",
     "Data de Início",
     "Duração (Meses)",
@@ -63,7 +118,7 @@ export function ContractsToolbar({ contracts, exportContracts, clients = [], vie
         const row: (string | number | null | undefined)[] = [
           str(c.number ?? c["Nº Contrato / PI"] ?? "PI"),
           str(c.clientName ?? client?.name),
-          str(c.sellerName ?? vendor?.name ?? c["Vendedor Responsável"]),
+          str(c.sellerName ?? vendor?.name ?? c["Responsável"]),
           str(c.program ?? c["Programa / Faixa"]),
           formatDateBR((c.startDate as string | Date | null) ?? null),
           duration,
@@ -86,6 +141,13 @@ export function ContractsToolbar({ contracts, exportContracts, clients = [], vie
         exportData.push(obj);
       }
       return { exportRows, exportData };
+    } catch (error) {
+      toast.add({
+        type: "error",
+        title: "Não foi possível exportar",
+        description: error instanceof Error ? error.message : "Erro inesperado.",
+      });
+      return { exportRows: [], exportData: [] };
     } finally {
       setExporting(false);
     }
@@ -95,10 +157,10 @@ export function ContractsToolbar({ contracts, exportContracts, clients = [], vie
     setImporting(true);
     try {
       await startImportWorkbookJobAction(sheets);
-      toast.add({ title: "Importação iniciada", description: "Acompanhe o progresso no topo da página." });
+      toast.add({ type: "success", title: "Importação iniciada", description: "Acompanhe o progresso no topo da página." });
       router.refresh();
     } catch (error) {
-      toast.add({ title: "Erro na importação", description: error instanceof Error ? error.message : String(error) });
+      toast.add({ type: "error", title: "Erro na importação", description: error instanceof Error ? error.message : String(error) });
     } finally {
       setImporting(false);
     }
@@ -112,19 +174,22 @@ export function ContractsToolbar({ contracts, exportContracts, clients = [], vie
           </div>
           <div>
             <h1 className="text-2xl font-bold tracking-tight">Contratos</h1>
-            <p className="text-sm text-muted-foreground">{contracts.length} contratos cadastrados</p>
+            <p role="status" className="text-sm text-muted-foreground">
+              {hasFilters
+                ? `${filteredCount} de ${contracts.length} contratos ${viewLabel}`
+                : `${contracts.length} contratos ${viewLabel}`}
+            </p>
           </div>
         </div>
-        <div className="flex items-center gap-1 rounded-lg border p-1 w-full sm:w-auto">
-          {[
-            { key: "active", label: "Ativos" },
-            { key: "archived", label: "Arquivados" },
-          ].map((t) => (
-            <Link key={t.key} href={`/contracts?view=${t.key}`} className={`flex-1 sm:flex-none text-center px-3 py-1.5 text-sm rounded-md ${view === t.key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}>
-              {t.label}
-            </Link>
-          ))}
-        </div>
+        <ViewTabs
+          label="Visão de contratos"
+          items={[
+            { value: "active", label: "Ativos", href: viewHref("active") },
+            { value: "archived", label: "Arquivados", href: viewHref("archived") },
+          ]}
+          current={initialQuery.view}
+          className="w-full sm:w-auto [&>a]:flex-1 sm:[&>a]:flex-none"
+        />
       <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
         <ExportButton
           styled

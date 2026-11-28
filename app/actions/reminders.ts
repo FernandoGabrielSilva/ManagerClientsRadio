@@ -74,6 +74,22 @@ export async function uncompleteReminderAction(id: string) {
   return { success: true };
 }
 
+const reminderIdsSchema = z.array(z.string().min(1)).min(1);
+
+export async function bulkSetRemindersDoneAction(ids: string[], done: boolean) {
+  const userId = await getUserId();
+  if (typeof done !== "boolean") return { error: "Dados inválidos" };
+  const parsed = reminderIdsSchema.safeParse(ids);
+  if (!parsed.success) return { error: "Selecione ao menos um lembrete." };
+  await prisma.reminder.updateMany({
+    where: { id: { in: parsed.data }, userId },
+    data: done ? { completed: true, completedAt: new Date() } : { completed: false, completedAt: null },
+  });
+  revalidatePath("/reminders");
+  revalidatePath("/dashboard");
+  return { success: true };
+}
+
 export async function archiveRemindersAction(ids: string[]) {
   const userId = await getUserId();
   await prisma.reminder.updateMany({ where: { id: { in: ids }, userId }, data: { archivedAt: new Date(), deletedAt: null } });

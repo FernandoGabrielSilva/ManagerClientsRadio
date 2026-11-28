@@ -2,8 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LogOut, Radio } from "lucide-react";
-import { signOut } from "next-auth/react";
+import { Radio } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { isNavItemActive, navGroups } from "@/lib/navigation";
 
@@ -22,7 +21,7 @@ export function Sidebar() {
           </div>
         </div>
       </div>
-      <nav aria-label="Navegação principal" className="flex-1 px-3 py-3 space-y-3 overflow-y-auto">
+      <nav aria-label="Navegação principal — desktop" className="flex-1 px-3 py-3 space-y-3 overflow-y-auto">
         {navGroups.map((group) => (
           <div key={group.label} className="space-y-1">
             <div className="px-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{group.label}</div>
@@ -50,14 +49,6 @@ export function Sidebar() {
           </div>
         ))}
       </nav>
-      <div className="p-3 border-t border-sidebar-border">
-        <button
-          onClick={() => signOut({ callbackUrl: "/login" })}
-          className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-colors"
-        >
-          <LogOut className="h-4 w-4" aria-hidden="true" /> Sair
-        </button>
-      </div>
     </aside>
   );
 }

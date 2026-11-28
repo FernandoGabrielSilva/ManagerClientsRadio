@@ -2,15 +2,14 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { Bell, Menu, LogOut, Radio } from "lucide-react";
+import { Bell, Menu, Radio } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import Link from "next/link";
-import { signOut } from "next-auth/react";
 import { toast } from "@/components/ui/toast";
-import { getUnreadNotificationsAction } from "@/app/actions/notifications";
+import { getUnreadNotificationsAction, markNotificationReadAction } from "@/app/actions/notifications";
 import { clearCompletedBackgroundJobsAction, getBackgroundJobsAction } from "@/app/actions/background-jobs";
 import { BackgroundJobStatus } from "@/components/settings/background-job-status";
 import { cn } from "@/lib/utils";
@@ -103,7 +102,7 @@ export function Topbar({ user, notifications }: { user: { name?: string | null; 
                 </div>
               </SheetTitle>
             </SheetHeader>
-            <nav aria-label="Navegação principal" className="px-3 py-3 space-y-3">
+            <nav aria-label="Navegação principal — móvel" className="px-3 py-3 space-y-3">
               {navGroups.map((group) => (
                 <div key={group.label} className="space-y-1">
                   <div className="px-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{group.label}</div>
@@ -128,17 +127,9 @@ export function Topbar({ user, notifications }: { user: { name?: string | null; 
                 </div>
               ))}
             </nav>
-            <div className="mt-auto p-3 border-t">
-              <button
-                onClick={() => signOut({ callbackUrl: "/login" })}
-                className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-              >
-                <LogOut className="h-4 w-4" aria-hidden="true" /> Sair
-              </button>
-            </div>
           </SheetContent>
         </Sheet>
-        <span className="text-sm font-medium text-muted-foreground hidden sm:inline">Painel de gestão</span>
+        <span className="text-sm font-medium text-muted-foreground hidden sm:inline">Dashboard</span>
       </div>
       <div className="flex items-center gap-2">
         {(() => {
@@ -208,7 +199,22 @@ export function Topbar({ user, notifications }: { user: { name?: string | null; 
               <div className="px-2 py-4 text-sm text-muted-foreground text-center">Sem notificações.</div>
             )}
             {(notifications ?? []).map((n) => (
-              <DropdownMenuItem key={n.id} className="flex flex-col items-start gap-0.5 py-2" onClick={() => { if (n.link) router.push(n.link); }}>
+              <DropdownMenuItem
+                key={n.id}
+                className="flex flex-col items-start gap-0.5 py-2"
+                onClick={async () => {
+                  try {
+                    await markNotificationReadAction(n.id);
+                  } catch (error) {
+                    toast.add({
+                      type: "error",
+                      title: "Não foi possível marcar como lida",
+                      description: error instanceof Error ? error.message : "Erro inesperado.",
+                    });
+                  }
+                  if (n.link) router.push(n.link);
+                }}
+              >
                 <span className={cn("text-sm font-medium", n.read && "text-muted-foreground")}>{n.title}</span>
                 <span className="text-xs text-muted-foreground line-clamp-2">{n.message}</span>
               </DropdownMenuItem>
@@ -233,8 +239,7 @@ export function Topbar({ user, notifications }: { user: { name?: string | null; 
               </div>
             </DropdownMenuLabel></DropdownMenuGroup>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => router.push("/settings")}>Configurações</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => signOut({ callbackUrl: "/login" })}>Sair</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => router.push("/settings")}>Preferências da conta</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>

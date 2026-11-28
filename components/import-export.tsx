@@ -7,6 +7,7 @@ import { Upload, Download, FileSpreadsheet } from "lucide-react";
 import { exportStyledXlsx, exportStyledWorkbook } from "@/lib/export-excel";
 import { buildWorkbookSheets } from "@/lib/export-workbook";
 import { getWorkbookExportDataAction } from "@/app/actions/spreadsheet";
+import { toast } from "@/components/ui/toast";
 
 type StyledExportProps = {
   data?: Record<string, unknown>[];
@@ -26,31 +27,49 @@ type ExportButtonProps = PlainExportProps | StyledExportProps;
 
 export function ExportButton(props: ExportButtonProps) {
   async function handle() {
-    if ("styled" in props) {
-      const resolved = props.getExportData ? await props.getExportData() : { exportRows: props.rows ?? [] };
-      exportStyledXlsx({
-        filename: props.filename,
-        sheetName: props.sheetName,
-        headers: props.headers,
-        rows: resolved.exportRows,
-        columnWidths: props.columnWidths,
-        title: props.title,
-        subtitle: props.subtitle,
+    try {
+      if ("styled" in props) {
+        const resolved = props.getExportData ? await props.getExportData() : { exportRows: props.rows ?? [] };
+        exportStyledXlsx({
+          filename: props.filename,
+          sheetName: props.sheetName,
+          headers: props.headers,
+          rows: resolved.exportRows,
+          columnWidths: props.columnWidths,
+          title: props.title,
+          subtitle: props.subtitle,
+        });
+        toast.add({
+          type: "success",
+          title: "Exportação concluída",
+          description: "O arquivo foi gerado com sucesso.",
+        });
+        return;
+      }
+      const data = props.getData ? await props.getData() : (props.data ?? []);
+      const ws = XLSX.utils.json_to_sheet(data);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Dados");
+      const buf = XLSX.write(wb, { bookType: "xlsx", type: "array" });
+      const blob = new Blob([buf], { type: "application/octet-stream" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filenameSafe(props.filename);
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.add({
+        type: "success",
+        title: "Exportação concluída",
+        description: "O arquivo foi gerado com sucesso.",
       });
-      return;
+    } catch (error) {
+      toast.add({
+        type: "error",
+        title: "Não foi possível exportar",
+        description: error instanceof Error ? error.message : "Erro inesperado.",
+      });
     }
-    const data = props.getData ? await props.getData() : (props.data ?? []);
-    const ws = XLSX.utils.json_to_sheet(data);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Dados");
-    const buf = XLSX.write(wb, { bookType: "xlsx", type: "array" });
-    const blob = new Blob([buf], { type: "application/octet-stream" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filenameSafe(props.filename);
-    a.click();
-    URL.revokeObjectURL(url);
   }
   return (
     <Button variant="outline" onClick={handle} disabled={props.loading} className="w-full sm:w-auto">
@@ -107,10 +126,23 @@ import autoTable from "jspdf-autotable";
 
 export function ExportPdfButton({ data, getData, filename, columns, loading }: { data?: Record<string, unknown>[]; getData?: () => Promise<Record<string, unknown>[]> | Record<string, unknown>[]; filename: string; columns: { header: string; dataKey: string }[]; loading?: boolean }) {
   async function handle() {
-    const rows = getData ? await getData() : (data ?? []);
-    const doc = new jsPDF();
-    autoTable(doc, { head: [columns.map((c) => c.header)], body: rows.map((row) => columns.map((c) => row[c.dataKey] ?? "")) });
-    doc.save(filename);
+    try {
+      const rows = getData ? await getData() : (data ?? []);
+      const doc = new jsPDF();
+      autoTable(doc, { head: [columns.map((c) => c.header)], body: rows.map((row) => columns.map((c) => row[c.dataKey] ?? "")) });
+      doc.save(filename);
+      toast.add({
+        type: "success",
+        title: "Exportação concluída",
+        description: "O arquivo foi gerado com sucesso.",
+      });
+    } catch (error) {
+      toast.add({
+        type: "error",
+        title: "Não foi possível exportar",
+        description: error instanceof Error ? error.message : "Erro inesperado.",
+      });
+    }
   }
   return (
     <Button variant="outline" onClick={handle} disabled={loading} className="w-full sm:w-auto">
@@ -173,6 +205,17 @@ export function ExportWorkbookButton({
       const data = await getWorkbookExportDataAction();
       const sheets = buildWorkbookSheets(data);
       exportStyledWorkbook({ filename, sheets });
+      toast.add({
+        type: "success",
+        title: "Exportação concluída",
+        description: "O arquivo foi gerado com sucesso.",
+      });
+    } catch (error) {
+      toast.add({
+        type: "error",
+        title: "Não foi possível exportar",
+        description: error instanceof Error ? error.message : "Erro inesperado.",
+      });
     } finally {
       setBusy(false);
     }

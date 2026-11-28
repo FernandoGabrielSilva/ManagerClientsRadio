@@ -6,28 +6,29 @@ Documento de referência para garantir que módulos com funcionalidades semelhan
 
 | Módulo | Rota | Lista | Busca | Filtros | Ordenação | Paginação | Seleção | Ações em massa | Visões | Criar | Editar | Detalhe | Import | Export |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Clientes | `/clients` | sim | sim | status, vendedor | sim | 10 | sim (checkbox + long-press) | arquivar, excluir | ativos/arquivados | página + dialog | dialog | sim | sim | Excel + PDF |
-| Contratos | `/contracts` | sim | sim | tipo, status | sim | 10 | sim (checkbox + long-press) | arquivar, excluir | ativos/arquivados | dialog | dialog | sim | sim | Excel |
-| Lembretes | `/reminders` | sim | sim | tipo, status | sim | 10 | sim (checkbox + long-press) | concluir/reabrir, arquivar, excluir | ativos/arquivados | dialog | dialog | não | não | não |
-| Lixeira | `/trash` | sim | sim | tipo | não | 15 | sim (checkbox) | restaurar, excluir definitivo | clientes/contratos/lembretes | — | — | — | — | — |
+| Clientes | `/clients` | sim | sim | status, responsável | sim | 30 | sim (checkbox + long-press) | arquivar, excluir | ativos/arquivados | página + dialog | dialog | sim | sim | Excel + PDF |
+| Contratos | `/contracts` | sim | sim | tipo, status | sim | 30 | sim (checkbox + long-press) | arquivar, excluir | ativos/arquivados | dialog | dialog | sim | sim | Excel + PDF |
+| Lembretes | `/reminders` | sim | sim | tipo, status | sim | 30 | sim (checkbox + long-press) | concluir/reabrir, arquivar, excluir | ativos/arquivados | dialog | dialog | não | não | não |
+| Lixeira | `/trash` | sim | sim | tipo | não | 30 | sim (checkbox) | restaurar, excluir definitivo | clientes/contratos/lembretes | — | — | — | — | — |
 | Planilha | `/spreadsheet` | visão geral | — | — | — | — | — | — | — | — | — | — | sim | sim |
 | Notificações | `/notifications` | feed | — | — | — | — | — | marcar lida/todas | — | — | — | — | — | — |
 | Dashboard | `/dashboard` | cards/listas | — | — | — | — | — | — | — | — | — | — | — | — |
-| Configurações | `/settings` | — | — | — | — | — | — | — | abas internas | — | sim | — | — | — |
+| Configurações | `/settings` | — | — | — | — | — | — | — | abas internas (`?tab=`) | — | sim | — | — | — |
 
 ## Funcionalidades por módulo
 
 ### Dashboard (`/dashboard`)
 - Stats: visitas hoje, vídeo hoje, contato atrasado, contratos a vencer, clientes ativos.
-- Calendário mensal + agenda do dia alimentados pelos mesmos eventos persistidos dos clientes.
-- Ações pendentes (último contato, próximo contato, próxima ação, vídeos, contatos atrasados e mudança de anúncio) derivadas dos eventos de hoje.
-- Lembretes recentes ao lado dos contratos próximos do vencimento (PI, cliente e dias restantes), com filtro por quantidade de dias e lista rolável.
-- Exclusão de evento personalizado e de lembrete com `AlertDialog`; eventos automáticos dos clientes não são excluíveis manualmente.
+- Calendário mensal + agenda do dia alimentados pelos mesmos eventos persistidos dos clientes; âncora `#calendario` para o atalho `/calendar`.
+- Ações pendentes (último contato, próximo contato, próxima ação, vídeos, contatos atrasados e mudança de anúncio) derivadas dos eventos de hoje, incluindo eventos personalizados sem cliente (link alternativo para `/reminders`).
+- Lembretes recentes ao lado dos contratos a vencer e vencidos (PI, cliente e dias restantes), com filtro por quantidade de dias e lista rolável ordenada por prazo com desempate por `id`.
+- Exclusão de evento personalizado e de lembrete com `AlertDialog`; eventos automáticos dos clientes não são excluíveis manualmente. Soft delete de lembrete é descrito como tal (pode ser restaurado na lixeira).
 
 ### Clientes (`/clients`, `/clients/new`, `/clients/[id]`)
-- Lista com busca, filtros, sort, paginação, seleção em massa.
-- Visões ativos/arquivados.
-- Arquivar, excluir (soft delete), restaurar, excluir permanentemente.
+- Lista com busca, filtros, sort, paginação, seleção em massa; estado persistido na URL (`?q=&status=&vendor=&sort=&page=&pageSize=`).
+- Visões ativos/arquivados via `ViewTabs` compartilhado, com `aria-current`.
+- Arquivar, mover para a lixeira (soft delete), restaurar, excluir permanentemente (somente `/trash`).
+- Busca por rótulos visíveis (nome fantasia, CNPJ, responsável, próxima ação, status resolvido) com normalização de acentos.
 - Exportar Excel/PDF; importar planilha completa (clientes/contratos/agenda a partir do dashboard).
 - Criar (página e dialog), editar (dialog).
 - Detalhe: avatar, dados, ações de contato/vídeo/anúncio, histórico de contato.
@@ -35,25 +36,27 @@ Documento de referência para garantir que módulos com funcionalidades semelhan
 - Lista exibe `Mensal` ou os dias semanais na coluna `Vídeo`; planilha exporta/importa `Frequência Vídeo` e `Dias Vídeo`.
 
 ### Contratos (`/contracts`, `/contracts/[id]`)
-- Lista com busca, filtros, sort, paginação, seleção em massa.
-- Visões ativos/arquivados.
-- Arquivar, excluir, restaurar, excluir permanentemente.
-- Exportar Excel; importar planilha completa (contratos a partir do dashboard).
+- Lista com busca, filtros, sort, paginação, seleção em massa; estado persistido na URL.
+- Visões ativos/arquivados via `ViewTabs` compartilhado.
+- Arquivar, mover para a lixeira, restaurar, excluir permanentemente (somente `/trash`).
+- Busca usa o status calculado (`contractStatus`), programa e observações, não o status persistido cru.
+- Exportar Excel e PDF; importar planilha completa (contratos a partir do dashboard).
 - Criar via dialog (`/contracts/new` redireciona para `/contracts`).
 - Editar via dialog.
 - Detalhe em cards; upload de PDF.
 - Formulário com máscara de moeda; aceita `onCancel`.
 
 ### Lembretes (`/reminders`)
-- Lista com busca, filtros, sort, paginação, seleção em massa.
-- Visões ativos/arquivados.
-- Concluir/reabrir, arquivar, excluir, restaurar, excluir permanentemente.
+- Lista com busca, filtros, sort, paginação, seleção em massa; estado persistido na URL.
+- Visões ativos/arquivados via `ViewTabs` compartilhado.
+- Concluir/reabrir (individual e em massa), arquivar, mover para a lixeira, restaurar, excluir permanentemente.
+- Busca por rótulo do tipo, mensagem e cliente, não pelo valor bruto do tipo.
 - Criar/editar em dialog; exclusão individual.
 - Sem import/export.
 
 ### Lixeira (`/trash`)
-- Visão unificada de clientes, contratos e lembretes excluídos.
-- Busca, filtro por tipo, paginação (15), seleção.
+- Visão unificada de clientes, contratos e lembretes excluídos; única destino de exclusão.
+- Busca, filtro por tipo, paginação (30), seleção, estado persistido na URL.
 - Restaurar e excluir permanentemente.
 - Sem ordenação, import/export, criação.
 
@@ -64,9 +67,10 @@ Documento de referência para garantir que módulos com funcionalidades semelhan
 - Cards informativos das abas.
 
 ### Configurações (`/settings`)
-- Abas: Perfil, Senha, Tema, Integrações, Notificações, Tarefas, Usuários (admin).
-- Perfil, senha, tema (presets/cor/modo), Google Calendar, notificações, jobs, papéis.
-- Abas controladas por estado (não usa `Tabs`), com `role="tablist"`, `aria-selected`, `aria-controls` e navegação por setas/Home/End.
+- Abas: Perfil, Senha, Tema, Integrações, Preferências de notificação, Processos em segundo plano, Usuários (admin).
+- Deep-link por `?tab=` com whitelist e `router.replace({ scroll: false })`; retorno do Google para `?tab=integrations`.
+- Perfil, senha, tema (presets/cor/modo), Google Calendar, preferências, jobs, papéis. `autoCreateEvents`/`googleCalendarId` pertencem somente a Integrações.
+- Abas controladas por estado (não usa `Tabs`), com `<nav aria-label>`, `role="tablist"`, `aria-selected`, `aria-controls` e navegação por setas/Home/End.
 
 ### Notificações (`/notifications`)
 - Feed de notificações; marcar como lida/todas.
@@ -81,16 +85,19 @@ Arquivos de referência:
 - `components/trash/trash-view.tsx`
 
 Elementos comuns:
-- `Input type="search"` com `aria-label` para busca textual sobre múltiplos campos.
+- `Input type="search"` com `aria-label`. Busca por **rótulos visíveis** (nome fantasia, CNPJ, responsável, status resolvido, próxima ação, tipo formatado), nunca por valores crus; normalização de caixa/acentos em `lib/search.ts` (`matchesQuery`).
 - `Select` de filtros (status, tipo, responsável) com `aria-label` no `SelectTrigger`.
-- `SortFilter` no formato `campo|direção`; página resetada para 1 no próprio handler (sem `useEffect` + `setState`).
-- Abas de visão em formato pill (`active`/`archived`) com `aria-current`.
-- Paginação client-side compartilhada (`components/ui/pagination.tsx`), padrão 30 itens com seletor 10/30/50/100.
-- Seleção por long-press (450ms) e checkbox no cabeçalho com estado `indeterminate` e `aria-label`.
-- Barra de ações em massa quando `selected.size > 0`, com “Limpar seleção”.
-- Acesso por teclado à navegação via `button` na célula identificadora (sem `cursor-pointer` na linha).
-- Confirmação destrutiva via `AlertDialog`, com `try/catch/finally` e toast de erro.
-- Estado vazio explícito.
+- `SortFilter` (`components/ui/sort-filter.tsx`): valor público `campo|direção`, opção “Padrão” e trigger mostrando a seleção; comparadores com desempate por `id` e datas nulas sempre ao fim.
+- Estado da lista (busca, filtros, ordenação, página, tamanho) na URL via `lib/list-query.ts` (`parseListQuery`, `buildQueryString`, `listQueryHref`), lido na página server e reescrito com `router.replace(..., { scroll: false })`; links de detalhe preservam a query.
+- Abas de visão (`active`/`archived`) via `ViewTabs` (`components/layout/view-tabs.tsx`), com `aria-current`.
+- Paginação client-side (`components/ui/pagination.tsx`), padrão 30 itens, seletor 10/30/50/100, `role="status"` na contagem, `aria-current="page"`, `aria-label` no seletor e nos botões.
+- Seleção por long-press (450ms) **somente em touch** (`pointerType === "touch"`) e checkbox no cabeçalho com `indeterminate` e `aria-label`; seleção limpa ao trocar de página.
+- Barra de ações em massa quando `selected.size > 0`, com “Limpar seleção (N)” — distinto de “Limpar busca e filtros”.
+- Acesso por teclado via `button` na célula identificadora (sem `cursor-pointer` na linha).
+- Confirmação destrutiva via `AlertDialog`, título dinâmico, descrição com consequência e botão com o verbo da ação; `variant="destructive"` apenas para exclusão definitiva; `try/catch/finally` e toast de erro.
+- Toasts com `type: "success" | "error"` e textos específicos (nunca apenas “Concluído”).
+- Estado vazio: “Nenhum X cadastrado.” vs. “Nenhum X encontrado.” + “Limpar busca e filtros”; contagem com `role="status"`.
+- Orientação em páginas profundas via `Breadcrumb` (`components/layout/breadcrumb.tsx`) e slot `breadcrumb` do `PageHeader`.
 - Tabela com container único de scroll (`overflow-auto`) e `min-w-[700–900px]`.
 - Badges de status com variantes e texto (não apenas cor).
 
@@ -108,13 +115,12 @@ Elementos comuns:
 
 ## Desvios conhecidos (corrigir apenas quando o arquivo for tocado, com aprovação)
 
-- Configurações usam abas controladas por estado em vez de `Tabs` do shadcn (com ARIA e navegação por teclado).
+- Configurações usam abas controladas por estado em vez de `Tabs` do shadcn, com ARIA, navegação por teclado e deep-link `?tab=` validado por whitelist.
 - Contratos não têm página dedicada de criação (`/contracts/new` redireciona).
 - Cabeçalho de detalhe de cliente usa avatar circular; contrato usa ícone quadrado.
 - Lembretes usam `Input type="date"` em vez de `Calendar`/`Popover`.
 - Lembretes não têm exportação/importação.
 - Lixeira não tem ordenação.
-- Contratos não têm exportação PDF (clientes têm).
 
 ## Funcionalidades compartilhadas (globais)
 

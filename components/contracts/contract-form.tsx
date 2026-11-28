@@ -90,8 +90,8 @@ export function ContractForm({ clients: initialClients, contract, onSuccess, onC
           {errors.clientId && <p id="clientId-error" role="alert" className="text-sm text-destructive">{errors.clientId.message}</p>}
         </div>
         <div className="space-y-2">
-          <Label htmlFor="sellerName">Vendedor Responsável</Label>
-          <Input id="sellerName" {...register("sellerName")} placeholder="Nome do vendedor" />
+          <Label htmlFor="sellerName">Responsável</Label>
+          <Input id="sellerName" {...register("sellerName")} placeholder="Nome do responsável" />
         </div>
         <div className="space-y-2">
           <Label htmlFor="program">Produto / Programa</Label>

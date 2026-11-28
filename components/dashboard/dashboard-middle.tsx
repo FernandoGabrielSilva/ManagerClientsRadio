@@ -6,6 +6,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -37,6 +38,8 @@ export function DashboardMiddle({
   const router = useRouter();
   const [date, setDate] = useState<Date>(new Date());
   const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [deletingEventId, setDeletingEventId] = useState<string | null>(null);
 
   const fetchEvents = useCallback(async (d: Date) => {
     const start = new Date(Date.UTC(d.getFullYear(), d.getMonth(), 1));
@@ -48,23 +51,31 @@ export function DashboardMiddle({
 
   useEffect(() => {
     let active = true;
-    void fetchEvents(date)
-      .then((evs) => {
+    async function loadMonth() {
+      setLoading(true);
+      try {
+        const evs = await fetchEvents(date);
         if (active) setEvents(evs);
-      })
-      .catch(() => {
-        if (active) toast.add({ title: "Erro", description: "Não foi possível carregar os eventos do calendário." });
-      });
+      } catch {
+        if (active) toast.add({ type: "error", title: "Erro", description: "Não foi possível carregar os eventos do calendário." });
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void loadMonth();
     return () => {
       active = false;
     };
   }, [date, syncKey, fetchEvents]);
 
   async function load(d: Date) {
+    setLoading(true);
     try {
       setEvents(await fetchEvents(d));
     } catch {
       toast.add({ title: "Erro", description: "Não foi possível recarregar os eventos." });
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -95,7 +106,7 @@ export function DashboardMiddle({
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
       <div className="space-y-3">{pendingActions}</div>
       <div className="space-y-3">
-        <h2 className="text-sm font-semibold text-foreground/80">Calendário</h2>
+        <h2 id="calendario" className="text-sm font-semibold text-foreground/80">Calendário</h2>
         <Card className="h-[360px]">
           <CardContent className="p-3 flex justify-center overflow-x-auto">
             <Calendar
@@ -111,13 +122,21 @@ export function DashboardMiddle({
       </div>
       <div className="space-y-3">
         <h2 className="text-sm font-semibold text-foreground/80">Agenda do dia</h2>
-        <Card className="h-[360px]">
+        <Card className="h-[360px]" aria-busy={loading}>
           <CardHeader>
             <CardTitle className="text-base">{formatDate(date)}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
-            {dayEvents.length === 0 && <p className="text-sm text-muted-foreground">Nenhum evento neste dia.</p>}
-            <div className="max-h-[360px] overflow-auto space-y-2">
+            {loading ? (
+              <div className="space-y-2" role="status" aria-label="Carregando eventos da agenda">
+                <Skeleton className="h-4 w-3/4" />
+                <Skeleton className="h-4 w-1/2" />
+                <Skeleton className="h-4 w-2/3" />
+              </div>
+            ) : dayEvents.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Nenhum evento neste dia.</p>
+            ) : (
+              <div className="max-h-[360px] overflow-auto space-y-2">
               {dayEvents.map((event) => (
                 <div key={event.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between border rounded-md px-3 py-2 gap-2">
                   <div className="min-w-0">
@@ -155,21 +174,31 @@ export function DashboardMiddle({
                           <AlertDialogCancel>Cancelar</AlertDialogCancel>
                           <AlertDialogAction
                             variant="destructive"
+                            disabled={deletingEventId === event.id}
                             onClick={async () => {
+                              setDeletingEventId(event.id);
                               try {
-                                await deleteEventAction(event.id);
+                                const result = await deleteEventAction(event.id);
+                                if (result && "error" in result) {
+                                  throw new Error(result.error);
+                                }
                                 await load(date);
                                 router.refresh();
-                                toast.add({ title: "Evento excluído" });
+                                toast.add({
+                                  title: "Evento excluído",
+                                  description: `“${event.title}” foi removido da agenda.`,
+                                });
                               } catch (error) {
                                 toast.add({
                                   title: "Erro",
                                   description: error instanceof Error ? error.message : "Erro inesperado.",
                                 });
+                              } finally {
+                                setDeletingEventId(null);
                               }
                             }}
                           >
-                            Excluir
+                            {deletingEventId === event.id ? "Excluindo..." : "Excluir"}
                           </AlertDialogAction>
                         </AlertDialogFooter>
                       </AlertDialogContent>
@@ -177,7 +206,8 @@ export function DashboardMiddle({
                   )}
                 </div>
               ))}
-            </div>
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>

@@ -3,20 +3,26 @@ import { prisma } from "@/lib/db";
 import { Card, CardContent } from "@/components/ui/card";
 import { ContractsToolbar } from "@/components/contracts/contracts-toolbar";
 import { ContractTable } from "@/components/contracts/contract-table";
+import { parseListQuery } from "@/lib/list-query";
 
-type View = "active" | "archived" | "trash";
+type View = "active" | "archived";
 
-export default async function ContractsPage({ searchParams }: { searchParams: Promise<{ view?: string }> }) {
+export default async function ContractsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const session = await auth();
   const userId = session!.user!.id as string;
   const role = (session!.user as { role?: string }).role;
-  const sp = await searchParams;
-  const view: View = (sp?.view as View) || "active";
+  const raw = await searchParams;
+  const query = parseListQuery(raw, { sort: "endDate|asc" });
+  const view: View = query.view === "archived" ? "archived" : "active";
+  const initialQuery = { ...query, view };
+
   const viewWhere =
     view === "archived"
       ? { archivedAt: { not: null }, deletedAt: null }
-      : view === "trash"
-      ? { deletedAt: { not: null } }
       : { archivedAt: null, deletedAt: null };
   const baseWhere = role === "admin" ? {} : { vendorId: userId };
   const where = { ...baseWhere, ...viewWhere };
@@ -27,8 +33,12 @@ export default async function ContractsPage({ searchParams }: { searchParams: Pr
   ]);
   return (
     <div className="space-y-4">
-      <ContractsToolbar contracts={contracts} exportContracts={allContracts} clients={clients} view={view} />
-      <Card className="overflow-hidden"><CardContent className="p-0"><ContractTable contracts={contracts} clients={clients} view={view} /></CardContent></Card>
+      <ContractsToolbar contracts={contracts} exportContracts={allContracts} clients={clients} initialQuery={initialQuery} />
+      <Card className="overflow-hidden">
+        <CardContent className="p-0">
+          <ContractTable contracts={contracts} clients={clients} initialQuery={initialQuery} />
+        </CardContent>
+      </Card>
     </div>
   );
 }

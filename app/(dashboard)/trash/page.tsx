@@ -3,11 +3,17 @@ import { prisma } from "@/lib/db";
 import { Card, CardContent } from "@/components/ui/card";
 import { PageHeader } from "@/components/layout/page-header";
 import { TrashView } from "@/components/trash/trash-view";
+import { parseListQuery } from "@/lib/list-query";
 
-export default async function TrashPage() {
+export default async function TrashPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const session = await auth();
   const userId = session!.user!.id as string;
   const role = (session!.user as { role?: string }).role;
+  const initialQuery = parseListQuery(await searchParams);
   const clientWhere = role === "admin" ? { deletedAt: { not: null } } : { OR: [{ userId }, { vendorId: userId }], deletedAt: { not: null } };
   const contractWhere = role === "admin" ? { deletedAt: { not: null } } : { vendorId: userId, deletedAt: { not: null } };
   const reminderWhere = role === "admin" ? { deletedAt: { not: null } } : { userId, deletedAt: { not: null } };
@@ -48,7 +54,7 @@ export default async function TrashPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Lixeira" description="Itens excluídos. Restaure ou exclua permanentemente." />
-      <Card className="overflow-hidden"><CardContent className="p-0"><TrashView items={items} /></CardContent></Card>
+      <Card className="overflow-hidden"><CardContent className="p-0"><TrashView items={items} initialQuery={initialQuery} /></CardContent></Card>
     </div>
   );
 }

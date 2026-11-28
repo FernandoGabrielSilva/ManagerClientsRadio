@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Settings as SettingsIcon,
@@ -54,6 +55,8 @@ import { BackgroundJobStatus } from "@/components/settings/background-job-status
 export function SettingsView({
   user,
   users,
+  notifications,
+  initialTab,
 }: {
   user: {
     id: string;
@@ -73,15 +76,17 @@ export function SettingsView({
   };
   users?: { id: string; name: string | null; email: string; role: string }[];
   notifications?: { id: string; title: string; message: string; read: boolean; createdAt: Date | string }[];
+  initialTab?: string;
 }) {
   const router = useRouter();
+  const unreadNotifications = (notifications ?? []).filter((n) => !n.read).length;
   const [color, setColor] = useState(user.themeColor);
   const [notificationsEnabled, setNotificationsEnabled] = useState(user.notificationsEnabled);
   const [autoCreateEvents, setAutoCreateEvents] = useState(user.autoCreateEvents);
   const [mode, setMode] = useState<"light" | "dark" | "system">(
     user.themeMode === "system" ? "system" : user.themeMode === "dark" ? "dark" : "light",
   );
-  const [tab, setTab] = useState("profile");
+  const [tab, setTab] = useState(initialTab ?? "profile");
   const [browserEnabled, setBrowserEnabled] = useState(true);
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -198,9 +203,7 @@ export function SettingsView({
       const fd = new FormData(e.currentTarget);
       const res = await updateNotificationPrefsAction({
         notificationsEnabled: fd.get("notificationsEnabled") === "on",
-        autoCreateEvents: fd.get("autoCreateEvents") === "on",
         defaultContactFrequency: Number(fd.get("freq") || 14),
-        googleCalendarId: String(fd.get("calId") ?? "") || null,
       });
       if (!res?.success) toast.add({ title: "Erro", description: "Não foi possível salvar as preferências." });
       else {
@@ -366,12 +369,17 @@ export function SettingsView({
     { key: "password", label: "Senha", icon: Lock },
     { key: "theme", label: "Tema", icon: Palette },
     { key: "integrations", label: "Integrações", icon: Plug },
-    { key: "notifications", label: "Notificações", icon: Bell },
-    { key: "jobs", label: "Tarefas", icon: Loader2 },
+    { key: "notifications", label: "Preferências de notificação", icon: Bell },
+    { key: "tasks", label: "Processos em segundo plano", icon: Loader2 },
     ...(user.role === "admin"
       ? [{ key: "users", label: "Usuários", icon: UsersIcon }]
       : []),
   ];
+
+  function selectTab(next: string) {
+    setTab(next);
+    router.replace(`/settings?tab=${next}`, { scroll: false });
+  }
 
   function handleTabKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, index: number) {
     let nextIndex: number;
@@ -382,7 +390,7 @@ export function SettingsView({
     else return;
     event.preventDefault();
     const next = tabs[nextIndex];
-    setTab(next.key);
+    selectTab(next.key);
     document.getElementById(`settings-tab-${next.key}`)?.focus();
   }
 
@@ -401,31 +409,33 @@ export function SettingsView({
       </div>
 
       <div className="flex flex-col lg:flex-row gap-6 lg:gap-8">
-        <nav aria-label="Seções de configurações" role="tablist" className="w-full lg:w-64 flex flex-row lg:flex-col gap-2 overflow-x-auto pb-1 lg:pb-0">
-          {tabs.map((t, index) => {
-            const Icon = t.icon;
-            const active = tab === t.key;
-            return (
-              <button
-                key={t.key}
-                id={`settings-tab-${t.key}`}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                aria-controls="settings-panel"
-                tabIndex={active ? 0 : -1}
-                onClick={() => setTab(t.key)}
-                onKeyDown={(event) => handleTabKeyDown(event, index)}
-                className={`flex items-center gap-3 rounded-lg px-4 py-2.5 text-sm transition-all text-left whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                  active
-                    ? "bg-primary/10 text-primary font-medium shadow-sm"
-                    : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                }`}
-              >
-                <Icon className="h-4 w-4" aria-hidden="true" /> {t.label}
-              </button>
-            );
-          })}
+        <nav aria-label="Seções de configurações" className="w-full lg:w-64">
+          <div role="tablist" className="flex flex-row lg:flex-col gap-2 overflow-x-auto pb-1 lg:pb-0">
+            {tabs.map((t, index) => {
+              const Icon = t.icon;
+              const active = tab === t.key;
+              return (
+                <button
+                  key={t.key}
+                  id={`settings-tab-${t.key}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  aria-controls="settings-panel"
+                  tabIndex={active ? 0 : -1}
+                  onClick={() => selectTab(t.key)}
+                  onKeyDown={(event) => handleTabKeyDown(event, index)}
+                  className={`flex items-center gap-3 rounded-lg px-4 py-2.5 text-sm transition-all text-left whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    active
+                      ? "bg-primary/10 text-primary font-medium shadow-sm"
+                      : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                  }`}
+                >
+                  <Icon className="h-4 w-4" aria-hidden="true" /> {t.label}
+                </button>
+              );
+            })}
+          </div>
         </nav>
 
         <div
@@ -609,7 +619,13 @@ export function SettingsView({
                   {user.googleCalendarConnected ? "Conectado" : "Desconectado"}
                 </p>
                 {!user.googleCalendarConnected ? (
-                  <Button onClick={() => router.push("/api/auth/signin/google?callbackUrl=/settings")}>
+                  <Button
+                    onClick={() =>
+                      router.push(
+                        `/api/auth/signin/google?callbackUrl=${encodeURIComponent("/settings?tab=integrations")}`,
+                      )
+                    }
+                  >
                     Conectar Google
                   </Button>
                 ) : (
@@ -682,6 +698,16 @@ export function SettingsView({
               <h2 className="text-lg font-semibold">
                 Preferências de notificação
               </h2>
+              <p className="text-sm text-muted-foreground">
+                Você tem {unreadNotifications} notificaç{unreadNotifications === 1 ? "ão" : "ões"} não lida
+                {unreadNotifications === 1 ? "" : "s"}.{" "}
+                <Link
+                  href="/notifications"
+                  className="font-medium text-primary underline-offset-4 hover:underline"
+                >
+                  Ver notificações
+                </Link>
+              </p>
               <form
                 onSubmit={saveNotifs}
                 className="flex flex-col gap-4 max-w-md"
@@ -744,9 +770,9 @@ export function SettingsView({
             </div>
           )}
 
-          {tab === "jobs" && (
+          {tab === "tasks" && (
             <div className="space-y-4 max-w-md">
-              <h2 className="text-lg font-semibold">Tarefas em segundo plano</h2>
+              <h2 className="text-lg font-semibold">Processos em segundo plano</h2>
               <div className="flex items-center justify-between gap-4">
                 <Label htmlFor="jobs-auto-clear">Limpar automaticamente quando concluído</Label>
                 <Switch
@@ -800,11 +826,11 @@ export function SettingsView({
                         aria-label={`Permissão de ${u.name ?? u.email}`}
                         className="w-full sm:w-32 bg-background border-input"
                       >
-                        <SelectValue placeholder="Vendedor" />
+                        <SelectValue placeholder="Responsável" />
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="admin">Admin</SelectItem>
-                        <SelectItem value="vendor">Vendedor</SelectItem>
+                        <SelectItem value="vendor">Responsável</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>

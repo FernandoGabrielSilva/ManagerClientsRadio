@@ -57,6 +57,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="pt-BR" suppressHydrationWarning data-scroll-behavior="smooth">
       <head />
       <body className={`${jakarta.variable} ${geistMono.variable} antialiased`}>
+        <a href="#conteudo-principal" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:ring-2 focus:ring-ring">Ir para o conteúdo principal</a>
         <TooltipProvider>{children}</TooltipProvider>
         <Toaster />
       </body>

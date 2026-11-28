@@ -24,59 +24,196 @@ import {
 import { formatDate } from "@/lib/date-utils";
 import { differenceInDays } from "date-fns";
 import { toast } from "@/components/ui/toast";
-import { archiveContractsAction, deleteContractsAction, restoreContractsAction, permanentDeleteContractsAction } from "@/app/actions/contracts";
+import { archiveContractsAction, deleteContractsAction, restoreContractsAction } from "@/app/actions/contracts";
 import { ContractForm } from "@/components/contracts/contract-form";
 import { Pencil } from "lucide-react";
 import type { Contract } from "@/generated/prisma/client";
+import type { ListQuery } from "@/lib/list-query";
+import { buildQueryString, listQueryHref } from "@/lib/list-query";
+import { matchesQuery, normalizeText } from "@/lib/search";
 
 type ContractRow = Contract & {
   client?: { id: string; name: string | null } | null;
   vendor?: { name: string | null } | null;
 };
 
-export function ContractTable({ contracts, clients = [], view = "active" }: { contracts: ContractRow[]; clients?: { id: string; name: string }[]; view?: string }) {
+type StatusLabel = "Ativo" | "Perto de Vencer" | "Vencido";
+type ConfirmType = "archive" | "delete" | "restore";
+
+const STATUS_LABELS: StatusLabel[] = ["Ativo", "Perto de Vencer", "Vencido"];
+
+/** Aceita tanto os rótulos exibidos quanto os valores internos (active/near_expiry/expired). */
+const STATUS_ALIASES: Record<string, StatusLabel> = {
+  active: "Ativo",
+  ativo: "Ativo",
+  "near expiry": "Perto de Vencer",
+  near: "Perto de Vencer",
+  "perto de vencer": "Perto de Vencer",
+  expired: "Vencido",
+  vencido: "Vencido",
+};
+
+function canonicalStatus(value: string): StatusLabel | null {
+  const key = normalizeText(value).replace(/[\s_-]+/g, " ");
+  if (!key || key === "all" || key === "todos status" || key === "todas situacoes") return null;
+  if (STATUS_ALIASES[key]) return STATUS_ALIASES[key];
+  return STATUS_LABELS.find((label) => normalizeText(label) === key) ?? null;
+}
+
+function contractStatus(c: ContractRow): StatusLabel {
+  const days = differenceInDays(new Date(c.endDate), new Date());
+  return days < 0 ? "Vencido" : days <= 30 ? "Perto de Vencer" : "Ativo";
+}
+
+function contractCount(count: number) {
+  return `${count} ${count === 1 ? "contrato" : "contratos"}`;
+}
+
+/** Datas ausentes/inválidas ficam sempre ao fim, independente da direção. */
+function compareNullableDate(a: unknown, b: unknown, factor: number): number {
+  const aTime = a == null ? NaN : new Date(a as string | Date).getTime();
+  const bTime = b == null ? NaN : new Date(b as string | Date).getTime();
+  const aMissing = Number.isNaN(aTime);
+  const bMissing = Number.isNaN(bTime);
+  if (aMissing || bMissing) {
+    if (aMissing && bMissing) return 0;
+    return aMissing ? 1 : -1;
+  }
+  return (aTime - bTime) * factor;
+}
+
+const SUCCESS_MESSAGES: Record<ConfirmType, (count: number) => string> = {
+  archive: (count) => `${contractCount(count)} ${count === 1 ? "arquivado" : "arquivados"}.`,
+  delete: (count) => `${contractCount(count)} ${count === 1 ? "movido" : "movidos"} para a lixeira.`,
+  restore: (count) => `${contractCount(count)} ${count === 1 ? "restaurado" : "restaurados"}.`,
+};
+
+const ERROR_TITLES: Record<ConfirmType, string> = {
+  archive: "Não foi possível arquivar os contratos.",
+  delete: "Não foi possível mover os contratos para a lixeira.",
+  restore: "Não foi possível restaurar os contratos.",
+};
+
+const CONFIRM_COPY: Record<ConfirmType, { title: string; action: string; description: (count: number) => string }> = {
+  archive: {
+    title: "Arquivar contratos?",
+    action: "Arquivar",
+    description: (count) =>
+      `${contractCount(count)} ${count === 1 ? "será" : "serão"} movido${count === 1 ? "" : "s"} para os arquivados e ${count === 1 ? "não aparecerá" : "não aparecerão"} na lista de ativos.`,
+  },
+  delete: {
+    title: "Mover contratos para a lixeira?",
+    action: "Mover para a lixeira",
+    description: (count) =>
+      `${contractCount(count)} ${count === 1 ? "será" : "serão"} movido${count === 1 ? "" : "s"} para a lixeira e ${count === 1 ? "poderá" : "poderão"} ser ${count === 1 ? "restaurado" : "restaurados"} depois.`,
+  },
+  restore: {
+    title: "Restaurar contratos?",
+    action: "Restaurar",
+    description: (count) =>
+      `${contractCount(count)} ${count === 1 ? "voltará" : "voltarão"} para a lista de ativos e ${count === 1 ? "deixará" : "deixarão"} de estar arquivado${count === 1 ? "" : "s"}.`,
+  },
+};
+
+export function ContractTable({
+  contracts,
+  clients = [],
+  initialQuery,
+}: {
+  contracts: ContractRow[];
+  clients?: { id: string; name: string }[];
+  initialQuery: ListQuery;
+}) {
   const router = useRouter();
-  const [query, setQuery] = useState("");
-  const [typeFilter, setTypeFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [sort, setSort] = useState("endDate|asc");
+  const [query, setQuery] = useState(initialQuery.q);
+  const [typeFilter, setTypeFilter] = useState(initialQuery.type);
+  const [statusFilter, setStatusFilter] = useState(initialQuery.status);
+  const [sort, setSort] = useState(initialQuery.sort);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [confirm, setConfirm] = useState<{ type: string; open: boolean }>({ type: "", open: false });
+  const [confirm, setConfirm] = useState<{ type: ConfirmType | ""; open: boolean }>({ type: "", open: false });
   const [editContract, setEditContract] = useState<ContractRow | null>(null);
   const [loading, setLoading] = useState(false);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [page, setPage] = useState(initialQuery.page);
+  const [pageSize, setPageSize] = useState(initialQuery.pageSize);
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressFired = useRef(false);
   const longPressStart = useRef<{ x: number; y: number } | null>(null);
 
   const types = useMemo(() => Array.from(new Set(contracts.map((c) => c.mediaType as string).filter(Boolean))), [contracts]);
 
-  function contractStatus(c: ContractRow) {
-    const days = differenceInDays(new Date(c.endDate), new Date());
-    return days < 0 ? "Vencido" : days <= 30 ? "Perto de Vencer" : "Ativo";
+  /** Mescla o patch com o estado atual da lista, preservando a visão. */
+  function syncUrl(patch: Partial<ListQuery>) {
+    const merged: ListQuery = {
+      ...initialQuery,
+      q: query,
+      view: initialQuery.view,
+      status: statusFilter,
+      type: typeFilter,
+      sort,
+      page,
+      pageSize,
+      ...patch,
+    };
+    router.replace(listQueryHref("/contracts", merged), { scroll: false });
   }
 
+  function clearFilters() {
+    setQuery("");
+    setStatusFilter("all");
+    setTypeFilter("all");
+    setSort("endDate|asc");
+    setPage(1);
+    setPageSize(DEFAULT_PAGE_SIZE);
+    setSelected(new Set());
+    syncUrl({
+      q: "",
+      status: "all",
+      type: "all",
+      sort: "endDate|asc",
+      page: 1,
+      pageSize: DEFAULT_PAGE_SIZE,
+    });
+  }
+
+  const wantedStatus = statusFilter === "all" ? null : canonicalStatus(statusFilter);
   const filtered = contracts
     .filter((c) => {
-      const q = query.trim().toLowerCase();
-      if (q && ![c.number, c.client?.name, c.sellerName, c.vendor?.name, c.mediaType, c.status].some((v) => String(v ?? "").toLowerCase().includes(q))) return false;
+      const status = contractStatus(c);
+      if (!matchesQuery(query, [
+        c.number,
+        c.client?.name,
+        c.sellerName,
+        c.vendor?.name,
+        c.program,
+        c.mediaType,
+        c.durationMonths,
+        c.value,
+        c.totalValue,
+        c.timeSlots,
+        c.paymentInfo,
+        c.notes,
+        formatDate(c.startDate),
+        formatDate(c.endDate),
+        status,
+      ])) return false;
       if (typeFilter !== "all" && c.mediaType !== typeFilter) return false;
-      if (statusFilter !== "all" && contractStatus(c) !== statusFilter) return false;
+      if (wantedStatus && status !== wantedStatus) return false;
       return true;
     })
     .sort((a, b) => {
       const [field, dir] = sort.split("|");
+      const factor = dir === "desc" ? -1 : 1;
       let cmp = 0;
       if (field === "client") cmp = String(a.client?.name ?? "").localeCompare(String(b.client?.name ?? ""));
-      else if (field === "startDate") cmp = new Date(a.startDate).getTime() - new Date(b.startDate).getTime();
+      else if (field === "startDate") cmp = compareNullableDate(a.startDate, b.startDate, factor);
       else if (field === "value") cmp = (a.value ?? 0) - (b.value ?? 0);
-      else cmp = new Date(a.endDate).getTime() - new Date(b.endDate).getTime();
-      return dir === "desc" ? -cmp : cmp;
+      else cmp = compareNullableDate(a.endDate, b.endDate, factor);
+      if (field !== "startDate" && field !== "endDate" && factor < 0) cmp = -cmp;
+      return cmp || a.id.localeCompare(b.id);
     });
 
   if (contracts.length === 0) {
-    return <div className="border rounded-lg p-8 text-sm text-muted-foreground text-center">Nenhum contrato cadastrado.</div>;
+    return <div role="status" className="border rounded-lg p-8 text-sm text-muted-foreground text-center">Nenhum contrato cadastrado.</div>;
   }
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -104,6 +241,7 @@ export function ContractTable({ contracts, clients = [], view = "active" }: { co
     longPressStart.current = null;
   }
   function onRowPointerDown(e: React.PointerEvent, id: string) {
+    if (e.pointerType !== "touch") return;
     if (e.button !== 0) return;
     if ((e.target as HTMLElement).closest("button, a, input, [role='checkbox'], [data-slot='checkbox']")) return;
     longPressFired.current = false;
@@ -125,31 +263,42 @@ export function ContractTable({ contracts, clients = [], view = "active" }: { co
     if (Math.hypot(dx, dy) > 8) clearLongPress();
   }
   function onRowPointerUp() { clearLongPress(); }
+  function detailHref(id: string) {
+    const queryString = buildQueryString({
+      q: query,
+      view: initialQuery.view,
+      status: statusFilter,
+      type: typeFilter,
+      sort,
+      page,
+      pageSize,
+    });
+    return `/contracts/${id}?${queryString}`;
+  }
   function onRowClick(id: string) {
     if (longPressFired.current) { longPressFired.current = false; return; }
-    router.push(`/contracts/${id}`);
+    router.push(detailHref(id));
   }
 
-  const labels: Record<string, string> = {
-    archive: "arquivar",
-    delete: "mover para a lixeira",
-    restore: "restaurar",
-    purge: "excluir permanentemente",
-  };
-
   async function runAction() {
-    setLoading(true);
+    if (!confirm.type) return;
+    const action = confirm.type;
     const ids = [...selected];
+    const count = ids.length;
+    setLoading(true);
     try {
-      if (confirm.type === "archive") await archiveContractsAction(ids);
-      else if (confirm.type === "delete") await deleteContractsAction(ids);
-      else if (confirm.type === "restore") await restoreContractsAction(ids);
-      else if (confirm.type === "purge") await permanentDeleteContractsAction(ids);
-      toast.add({ title: "Concluído" });
+      if (action === "archive") await archiveContractsAction(ids);
+      else if (action === "delete") await deleteContractsAction(ids);
+      else await restoreContractsAction(ids);
+      toast.add({ type: "success", title: SUCCESS_MESSAGES[action](count) });
       setSelected(new Set());
       router.refresh();
     } catch (error) {
-      toast.add({ title: "Erro", description: error instanceof Error ? error.message : "Erro inesperado." });
+      toast.add({
+        type: "error",
+        title: ERROR_TITLES[action],
+        description: error instanceof Error ? error.message : "Erro inesperado.",
+      });
     } finally {
       setLoading(false);
       setConfirm({ type: "", open: false });
@@ -164,10 +313,10 @@ export function ContractTable({ contracts, clients = [], view = "active" }: { co
           aria-label="Pesquisar contratos"
           placeholder="Pesquisar contratos..."
           value={query}
-          onChange={(e) => { setQuery(e.target.value); setPage(1); }}
+          onChange={(e) => { setQuery(e.target.value); setPage(1); syncUrl({ q: e.target.value, page: 1 }); }}
           className="w-full sm:max-w-xs"
         />
-        <Select value={typeFilter} onValueChange={(v) => { setTypeFilter(v ?? "all"); setPage(1); }}>
+        <Select value={typeFilter} onValueChange={(v) => { setTypeFilter(v ?? "all"); setPage(1); syncUrl({ type: v ?? "all", page: 1 }); }}>
           <SelectTrigger className="w-full sm:w-40" aria-label="Filtrar por tipo de mídia">
             <SelectValue placeholder="Todos tipos" />
           </SelectTrigger>
@@ -176,20 +325,18 @@ export function ContractTable({ contracts, clients = [], view = "active" }: { co
             {types.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
           </SelectContent>
         </Select>
-        <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v ?? "all"); setPage(1); }}>
+        <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v ?? "all"); setPage(1); syncUrl({ status: v ?? "all", page: 1 }); }}>
           <SelectTrigger className="w-full sm:w-44" aria-label="Filtrar por status">
             <SelectValue placeholder="Todos status" />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">Todos status</SelectItem>
-            <SelectItem value="Ativo">Ativo</SelectItem>
-            <SelectItem value="Perto de Vencer">Perto de Vencer</SelectItem>
-            <SelectItem value="Vencido">Vencido</SelectItem>
+            {STATUS_LABELS.map((status) => <SelectItem key={status} value={status}>{status}</SelectItem>)}
           </SelectContent>
         </Select>
         <SortFilter
           value={sort}
-          onChange={(v) => { setSort(v ?? "endDate|asc"); setPage(1); }}
+          onChange={(v) => { const next = v ?? "endDate|asc"; setSort(next); setPage(1); syncUrl({ sort: next, page: 1 }); }}
           fields={[
             { value: "endDate", label: "Término" },
             { value: "startDate", label: "Início" },
@@ -200,24 +347,18 @@ export function ContractTable({ contracts, clients = [], view = "active" }: { co
         />
         {selected.size > 0 && (
           <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-            <span className="text-sm text-muted-foreground">{selected.size} selecionado(s)</span>
+            <span role="status" className="text-sm text-muted-foreground">{contractCount(selected.size)} selecionado{selected.size === 1 ? "" : "s"}</span>
             <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Limpar seleção</Button>
-            {view === "active" && (
+            {initialQuery.view === "active" && (
               <>
                 <Button size="sm" variant="outline" onClick={() => setConfirm({ type: "archive", open: true })}>Arquivar</Button>
-                <Button size="sm" variant="destructive" onClick={() => setConfirm({ type: "delete", open: true })}>Apagar</Button>
+                <Button size="sm" variant="outline" onClick={() => setConfirm({ type: "delete", open: true })}>Mover para a lixeira</Button>
               </>
             )}
-            {view === "archived" && (
+            {initialQuery.view === "archived" && (
               <>
                 <Button size="sm" variant="outline" onClick={() => setConfirm({ type: "restore", open: true })}>Restaurar</Button>
-                <Button size="sm" variant="destructive" onClick={() => setConfirm({ type: "delete", open: true })}>Apagar</Button>
-              </>
-            )}
-            {view === "trash" && (
-              <>
-                <Button size="sm" variant="outline" onClick={() => setConfirm({ type: "restore", open: true })}>Restaurar</Button>
-                <Button size="sm" variant="destructive" onClick={() => setConfirm({ type: "purge", open: true })}>Excluir permanentemente</Button>
+                <Button size="sm" variant="outline" onClick={() => setConfirm({ type: "delete", open: true })}>Mover para a lixeira</Button>
               </>
             )}
           </div>
@@ -242,7 +383,7 @@ export function ContractTable({ contracts, clients = [], view = "active" }: { co
               </TableHead>
               <TableHead>Número</TableHead>
               <TableHead>Cliente</TableHead>
-              <TableHead>Vendedor</TableHead>
+              <TableHead>Responsável</TableHead>
               <TableHead>Produto / Programa</TableHead>
               <TableHead>Tipo</TableHead>
               <TableHead className="text-right">Valor</TableHead>
@@ -256,7 +397,7 @@ export function ContractTable({ contracts, clients = [], view = "active" }: { co
           <TableBody>
             {paged.map((c) => {
               const days = differenceInDays(new Date(c.endDate), new Date());
-              const status = days < 0 ? "Vencido" : days <= 30 ? "Perto de Vencer" : "Ativo";
+              const status = contractStatus(c);
               const variant: "destructive" | "secondary" | "outline" = days < 0 ? "destructive" : days <= 30 ? "secondary" : "outline";
               return (
                 <TableRow
@@ -318,7 +459,10 @@ export function ContractTable({ contracts, clients = [], view = "active" }: { co
       </div>
 
       {filtered.length === 0 && (
-        <div className="border rounded-lg p-8 text-sm text-muted-foreground text-center">Nenhum contrato encontrado.</div>
+        <div className="border rounded-lg p-8 text-sm text-muted-foreground text-center space-y-3">
+          <p role="status">Nenhum contrato encontrado.</p>
+          <Button variant="ghost" size="sm" onClick={clearFilters}>Limpar busca e filtros</Button>
+        </div>
       )}
 
       {filtered.length > 0 && (
@@ -327,8 +471,8 @@ export function ContractTable({ contracts, clients = [], view = "active" }: { co
           totalPages={totalPages}
           pageSize={pageSize}
           totalItems={filtered.length}
-          onPageChange={setPage}
-          onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
+          onPageChange={(next) => { setPage(next); setSelected(new Set()); syncUrl({ page: next }); }}
+          onPageSizeChange={(size) => { setPageSize(size); setPage(1); setSelected(new Set()); syncUrl({ pageSize: size, page: 1 }); }}
         />
       )}
 
@@ -342,15 +486,15 @@ export function ContractTable({ contracts, clients = [], view = "active" }: { co
       <AlertDialog open={confirm.open} onOpenChange={(o) => setConfirm((prev) => ({ ...prev, open: o }))}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Confirmar ação</AlertDialogTitle>
+            <AlertDialogTitle>{confirm.type ? CONFIRM_COPY[confirm.type].title : "Confirmar ação"}</AlertDialogTitle>
             <AlertDialogDescription>
-              Deseja {labels[confirm.type]} {selected.size} item(ns)?
+              {confirm.type ? CONFIRM_COPY[confirm.type].description(selected.size) : "Deseja continuar?"}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={loading}>Cancelar</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={runAction} disabled={loading}>
-              {loading ? "Processando..." : "Confirmar"}
+            <AlertDialogAction variant="default" onClick={runAction} disabled={loading}>
+              {loading ? "Processando..." : confirm.type ? CONFIRM_COPY[confirm.type].action : "Confirmar"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

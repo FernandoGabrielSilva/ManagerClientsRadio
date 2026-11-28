@@ -8,9 +8,20 @@ import { differenceInDays } from "date-fns";
 import { ContractPdfUpload } from "@/components/contracts/contract-pdf-upload";
 import { ContractEditDialog } from "@/components/contracts/contract-edit-dialog";
 import { FileText as FileIcon } from "lucide-react";
+import { Breadcrumb } from "@/components/layout/breadcrumb";
+import { buildQueryString, parseListQuery } from "@/lib/list-query";
 
-export default async function ContractDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ContractDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { id } = await params;
+  const raw = await searchParams;
+  const query = buildQueryString(parseListQuery(raw, { sort: "endDate|asc" }));
+  const contractsHref = query ? `/contracts?${query}` : "/contracts";
   const session = await auth();
   const userId = session!.user!.id as string;
   const role = (session!.user as { role?: string }).role;
@@ -22,13 +33,14 @@ export default async function ContractDetailPage({ params }: { params: Promise<{
   const status = days < 0 ? "Vencido" : days <= 30 ? "Perto de Vencer" : "Ativo";
   return (
     <div className="space-y-6">
+      <Breadcrumb items={[{ label: "Contratos", href: contractsHref }, { label: `Contrato ${contract.number ?? contract.id.slice(0, 8)}` }]} />
       <div className="flex items-center gap-3 min-w-0">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><FileIcon className="h-5 w-5" /></div>
         <div className="min-w-0"><h1 className="text-2xl font-bold tracking-tight truncate">Contrato {contract.number ?? contract.id.slice(0, 8)}</h1><p className="text-sm text-muted-foreground truncate">{contract.client?.name}</p></div>
       </div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Cliente / Anunciante</CardTitle></CardHeader><CardContent>{contract.client?.name}</CardContent></Card>
-        <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Vendedor Responsável</CardTitle></CardHeader><CardContent>{contract.sellerName ?? contract.vendor?.name ?? "—"}</CardContent></Card>
+        <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Responsável</CardTitle></CardHeader><CardContent>{contract.sellerName ?? contract.vendor?.name ?? "—"}</CardContent></Card>
         <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Status</CardTitle></CardHeader><CardContent><Badge>{status}</Badge></CardContent></Card>
         <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Produto / Programa</CardTitle></CardHeader><CardContent>{contract.program ?? "—"}</CardContent></Card>
         <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Dias restantes</CardTitle></CardHeader><CardContent>{days}</CardContent></Card>

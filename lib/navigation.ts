@@ -1,7 +1,9 @@
 import {
   Bell,
+  CalendarDays,
   FileSpreadsheet,
   FileText,
+  Inbox,
   LayoutDashboard,
   Settings,
   Trash2,
@@ -23,24 +25,28 @@ export type NavGroup = {
 /** Fonte única da navegação principal, usada pela sidebar e pelo menu mobile. */
 export const navGroups: NavGroup[] = [
   {
-    label: "Principal",
+    label: "Carteira",
     items: [
       { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
       { href: "/clients", label: "Clientes", icon: Users },
-      { href: "/reminders", label: "Lembretes", icon: Bell },
+      { href: "/contracts", label: "Contratos", icon: FileText },
     ],
   },
   {
-    label: "Gestão",
+    label: "Operação",
     items: [
-      { href: "/contracts", label: "Contratos", icon: FileText },
-      { href: "/spreadsheet", label: "Planilha", icon: FileSpreadsheet },
+      { href: "/reminders", label: "Lembretes", icon: Bell },
+      { href: "/calendar", label: "Calendário", icon: CalendarDays },
+      { href: "/notifications", label: "Notificações", icon: Inbox },
       { href: "/trash", label: "Lixeira", icon: Trash2 },
     ],
   },
   {
-    label: "Configurações",
-    items: [{ href: "/settings", label: "Configurações", icon: Settings }],
+    label: "Sistemas",
+    items: [
+      { href: "/spreadsheet", label: "Planilha", icon: FileSpreadsheet },
+      { href: "/settings", label: "Configurações", icon: Settings },
+    ],
   },
 ];
 

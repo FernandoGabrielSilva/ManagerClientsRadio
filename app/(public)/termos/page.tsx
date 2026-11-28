@@ -8,7 +8,7 @@ export const metadata: Metadata = {
 
 export default function TermsPage() {
   return (
-    <main className="min-h-screen bg-background text-foreground">
+    <main id="conteudo-principal" className="min-h-screen bg-background text-foreground">
       <div className="mx-auto max-w-3xl px-6 py-12 space-y-8">
         <header className="space-y-2">
           <p className="text-sm text-muted-foreground">Raysse Manager</p>

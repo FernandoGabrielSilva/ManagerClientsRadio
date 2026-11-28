@@ -22,7 +22,7 @@ export function SpreadsheetToolbar() {
     setImporting(true);
     try {
       await startImportWorkbookJobAction(sheets);
-      toast.add({ title: "Importação iniciada", description: "Acompanhe o progresso no topo da página." });
+      toast.add({ type: "success", title: "Importação iniciada", description: "Acompanhe o progresso no topo da página." });
       router.refresh();
     } catch (error) {
       toast.add({ title: "Erro na importação", description: error instanceof Error ? error.message : String(error) });
@@ -46,6 +46,17 @@ export function SpreadsheetToolbar() {
         title: dash.title,
         subtitle: dash.subtitle,
       });
+      toast.add({
+        type: "success",
+        title: "Exportação concluída",
+        description: "O arquivo foi gerado com sucesso.",
+      });
+    } catch (error) {
+      toast.add({
+        type: "error",
+        title: "Não foi possível exportar",
+        description: error instanceof Error ? error.message : "Erro inesperado.",
+      });
     } finally {
       setExportingDashboard(false);
     }
@@ -56,6 +67,17 @@ export function SpreadsheetToolbar() {
     try {
       const data = await getWorkbookExportDataAction();
       await exportTemplateWorkbook(data);
+      toast.add({
+        type: "success",
+        title: "Exportação concluída",
+        description: "O arquivo foi gerado com sucesso.",
+      });
+    } catch (error) {
+      toast.add({
+        type: "error",
+        title: "Não foi possível exportar",
+        description: error instanceof Error ? error.message : "Erro inesperado.",
+      });
     } finally {
       setExportingComplete(false);
     }

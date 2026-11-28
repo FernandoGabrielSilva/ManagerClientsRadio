@@ -24,9 +24,11 @@ export function ContractDaysFilter({
       <span className="text-sm text-muted-foreground">Dias para vencer</span>
       <Select
         value={String(days)}
-        onValueChange={(value) =>
-          router.replace(`${pathname}?dias=${value}`, { scroll: false })
-        }
+        onValueChange={(value) => {
+          const params = new URLSearchParams(window.location.search);
+          params.set("dias", value ?? String(days));
+          router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+        }}
       >
         <SelectTrigger className="h-8 w-[80px]" aria-label="Dias para vencer">
           <SelectValue />

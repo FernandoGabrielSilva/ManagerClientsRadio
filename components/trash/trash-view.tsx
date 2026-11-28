@@ -21,6 +21,8 @@ import {
 import { Pagination, DEFAULT_PAGE_SIZE } from "@/components/ui/pagination";
 import { toast } from "@/components/ui/toast";
 import { restoreTrashItemsAction, purgeTrashItemsAction, type TrashItemRef } from "@/app/actions/trash";
+import { buildQueryString, parseListQuery, type ListQuery } from "@/lib/list-query";
+import { matchesQuery } from "@/lib/search";
 
 type TrashItem = {
   id: string;
@@ -29,22 +31,80 @@ type TrashItem = {
   title: string;
   subtitle: string;
   deletedAt: string | Date;
+  clientName?: string | null;
+  message?: string | null;
 };
 
+type TrashAction = "restore" | "purge";
 
-export function TrashView({ items }: { items: TrashItem[] }) {
+type ActionResult = { success?: boolean; error?: string };
+
+const kindLabels: Record<TrashItem["kind"], string> = {
+  client: "Cliente",
+  contract: "Contrato",
+  reminder: "Lembrete",
+};
+
+const actionCopy: Record<
+  TrashAction,
+  {
+    verb: string;
+    successTitle: string;
+    successDescription: (count: number) => string;
+    errorTitle: string;
+    consequence: (count: number) => string;
+    destructive?: boolean;
+  }
+> = {
+  restore: {
+    verb: "Restaurar",
+    successTitle: "Itens restaurados",
+    successDescription: (count) =>
+      `${count} ${count === 1 ? "item foi restaurado" : "itens foram restaurados"} para a lista de origem.`,
+    errorTitle: "Não foi possível restaurar os itens",
+    consequence: (count) =>
+      `${count} ${count === 1 ? "item será restaurado e voltará" : "itens serão restaurados e voltarão"} para a lista de origem.`,
+  },
+  purge: {
+    verb: "Excluir permanentemente",
+    successTitle: "Itens excluídos permanentemente",
+    successDescription: (count) =>
+      `${count} ${count === 1 ? "item foi excluído" : "itens foram excluídos"} definitivamente da lixeira.`,
+    errorTitle: "Não foi possível excluir os itens permanentemente",
+    consequence: (count) =>
+      `${count} ${count === 1 ? "item será excluído" : "itens serão excluídos"} permanentemente e não poderão ser recuperados.`,
+    destructive: true,
+  },
+};
+
+export function TrashView({
+  items,
+  initialQuery,
+}: {
+  items: TrashItem[];
+  initialQuery?: ListQuery;
+}) {
   const router = useRouter();
-  const [query, setQuery] = useState("");
-  const [typeFilter, setTypeFilter] = useState("all");
+  const initial = initialQuery ?? parseListQuery({}, { pageSize: DEFAULT_PAGE_SIZE });
+  const [query, setQuery] = useState(initial.q);
+  const [typeFilter, setTypeFilter] = useState(initial.type);
+  const [page, setPage] = useState(initial.page);
+  const [pageSize, setPageSize] = useState(initial.pageSize);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [confirm, setConfirm] = useState<{ type: string; open: boolean }>({ type: "", open: false });
+  const [confirm, setConfirm] = useState<{ type: TrashAction | ""; open: boolean }>({ type: "", open: false });
   const [loading, setLoading] = useState(false);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
 
   const filtered = items.filter((it) => {
-    const q = query.trim().toLowerCase();
-    if (q && ![it.title, it.subtitle, it.typeLabel].some((v) => String(v ?? "").toLowerCase().includes(q))) return false;
+    if (
+      !matchesQuery(query, [
+        it.typeLabel,
+        kindLabels[it.kind],
+        it.title,
+        it.subtitle,
+        it.clientName,
+        it.message,
+      ])
+    ) return false;
     if (typeFilter !== "all" && it.kind !== typeFilter) return false;
     return true;
   });
@@ -53,8 +113,29 @@ export function TrashView({ items }: { items: TrashItem[] }) {
   const currentPage = Math.min(page, totalPages);
   const paged = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
+  const hasFilters = query.trim() !== "" || typeFilter !== "all";
+  const countText = hasFilters
+    ? `${filtered.length} de ${items.length} itens na lixeira`
+    : `${items.length} itens na lixeira`;
+
   const allSelected = paged.length > 0 && paged.every((it) => selected.has(it.id));
   const someSelected = paged.some((it) => selected.has(it.id)) && !allSelected;
+
+  function syncUrl(patch: Partial<ListQuery>) {
+    const merged: ListQuery = {
+      q: query,
+      view: initial.view,
+      status: initial.status,
+      vendor: initial.vendor,
+      type: typeFilter,
+      sort: "",
+      page,
+      pageSize,
+      ...patch,
+    };
+    const search = buildQueryString(merged);
+    router.replace(search ? `/trash?${search}` : "/trash", { scroll: false });
+  }
 
   function toggleAll() {
     const next = new Set(selected);
@@ -68,20 +149,51 @@ export function TrashView({ items }: { items: TrashItem[] }) {
     setSelected(next);
   }
 
+  function changePage(next: number, nextPageSize = pageSize) {
+    setPage(next);
+    setPageSize(nextPageSize);
+    setSelected(new Set());
+    syncUrl({ page: next, pageSize: nextPageSize });
+  }
+
+  function clearFilters() {
+    setQuery("");
+    setTypeFilter("all");
+    setPage(1);
+    setSelected(new Set());
+    syncUrl({ q: "", type: "all", page: 1 });
+  }
+
   async function runAction() {
+    const type = confirm.type;
+    if (type !== "restore" && type !== "purge") return;
+    const copy = actionCopy[type];
     setLoading(true);
     const refs: TrashItemRef[] = [...selected]
       .map((id) => items.find((it) => it.id === id))
-      .filter(Boolean)
-      .map((it) => ({ kind: it!.kind, id: it!.id }));
+      .filter((it): it is TrashItem => Boolean(it))
+      .map((it) => ({ kind: it.kind, id: it.id }));
     try {
-      if (confirm.type === "restore") await restoreTrashItemsAction(refs);
-      else if (confirm.type === "purge") await purgeTrashItemsAction(refs);
-      toast.add({ title: "Concluído" });
+      const res: ActionResult = type === "restore"
+        ? await restoreTrashItemsAction(refs)
+        : await purgeTrashItemsAction(refs);
+      if (!res?.success) {
+        toast.add({ type: "error", title: copy.errorTitle, description: res?.error ?? "Tente novamente." });
+        return;
+      }
+      toast.add({
+        type: "success",
+        title: copy.successTitle,
+        description: copy.successDescription(refs.length),
+      });
       setSelected(new Set());
       router.refresh();
     } catch (error) {
-      toast.add({ title: "Erro", description: error instanceof Error ? error.message : "Erro inesperado." });
+      toast.add({
+        type: "error",
+        title: copy.errorTitle,
+        description: error instanceof Error ? error.message : "Erro inesperado.",
+      });
     } finally {
       setLoading(false);
       setConfirm({ type: "", open: false });
@@ -92,18 +204,22 @@ export function TrashView({ items }: { items: TrashItem[] }) {
     return <div className="border rounded-lg p-10 text-sm text-muted-foreground text-center">Lixeira vazia.</div>;
   }
 
+  const dialogCopy = confirm.type ? actionCopy[confirm.type] : null;
+  const itemWord = selected.size === 1 ? "item" : "itens";
+
   return (
     <div className="p-4 space-y-3">
       <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2">
+        <span className="w-full text-sm text-muted-foreground sm:w-auto" role="status">{countText}</span>
         <Input
           type="search"
           aria-label="Pesquisar na lixeira"
           placeholder="Pesquisar na lixeira..."
           value={query}
-          onChange={(e) => { setQuery(e.target.value); setPage(1); }}
+          onChange={(e) => { setQuery(e.target.value); setPage(1); syncUrl({ q: e.target.value, page: 1 }); }}
           className="w-full sm:max-w-xs"
         />
-        <Select value={typeFilter} onValueChange={(v) => { setTypeFilter(v ?? "all"); setPage(1); }}>
+        <Select value={typeFilter} onValueChange={(v) => { setTypeFilter(v ?? "all"); setPage(1); syncUrl({ type: v ?? "all", page: 1 }); }}>
           <SelectTrigger className="w-full sm:w-40" aria-label="Filtrar por tipo">
             <SelectValue placeholder="Todos" />
           </SelectTrigger>
@@ -116,7 +232,7 @@ export function TrashView({ items }: { items: TrashItem[] }) {
         </Select>
         {selected.size > 0 && (
           <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-            <span className="text-sm text-muted-foreground">{selected.size} selecionado(s)</span>
+            <span className="text-sm text-muted-foreground">{selected.size} {selected.size === 1 ? "selecionado" : "selecionados"}</span>
             <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Limpar seleção</Button>
             <Button size="sm" variant="outline" onClick={() => setConfirm({ type: "restore", open: true })}>Restaurar</Button>
             <Button size="sm" variant="destructive" onClick={() => setConfirm({ type: "purge", open: true })}>Excluir permanentemente</Button>
@@ -163,7 +279,14 @@ export function TrashView({ items }: { items: TrashItem[] }) {
               </TableRow>
             ))}
             {filtered.length === 0 && (
-              <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground">Nenhum item encontrado.</TableCell></TableRow>
+              <TableRow>
+                <TableCell colSpan={5} className="text-center text-muted-foreground">
+                  <div className="flex flex-col items-center gap-2">
+                    <span>Nenhum item encontrado.</span>
+                    <Button type="button" size="sm" variant="outline" onClick={clearFilters}>Limpar busca e filtros</Button>
+                  </div>
+                </TableCell>
+              </TableRow>
             )}
           </TableBody>
         </Table>
@@ -175,23 +298,27 @@ export function TrashView({ items }: { items: TrashItem[] }) {
           totalPages={totalPages}
           pageSize={pageSize}
           totalItems={filtered.length}
-          onPageChange={setPage}
-          onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
+          onPageChange={(next) => changePage(next)}
+          onPageSizeChange={(size) => changePage(1, size)}
         />
       )}
 
       <AlertDialog open={confirm.open} onOpenChange={(o) => setConfirm((prev) => ({ ...prev, open: o }))}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Confirmar ação</AlertDialogTitle>
+            <AlertDialogTitle>{dialogCopy ? `${dialogCopy.verb} ${selected.size} ${itemWord}?` : "Confirmar ação"}</AlertDialogTitle>
             <AlertDialogDescription>
-              Deseja {confirm.type === "restore" ? "restaurar" : "excluir permanentemente"} {selected.size} item(ns)?
+              {dialogCopy ? dialogCopy.consequence(selected.size) : "Deseja executar esta ação?"}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={loading}>Cancelar</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={runAction} disabled={loading}>
-              {loading ? "Processando..." : "Confirmar"}
+            <AlertDialogAction
+              variant={dialogCopy?.destructive ? "destructive" : "default"}
+              onClick={runAction}
+              disabled={loading}
+            >
+              {loading ? "Processando..." : dialogCopy?.verb ?? "Confirmar"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
