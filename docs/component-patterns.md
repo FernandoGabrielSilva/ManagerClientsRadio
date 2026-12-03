@@ -138,6 +138,14 @@ Padrão-alvo (AlertDialog):
 - Filtro de prazo do card de contratos: `Select` igual ao da paginação (`ContractDaysFilter`), opções `5/10/15/30/60/90`, padrão `5`, aplicado via `?dias=` sem botão adicional.
 - Lista do card de contratos: `max-h-[360px] overflow-auto divide-y`, `role="region"`, `aria-label` e `tabIndex={0}`; linhas com PI, cliente e badge de dias restantes.
 
+## Raysse Bot
+
+- Chat compartilhado `components/bot/bot-chat.tsx` (`variant="page" | "widget"`), com sugestões iniciais, `aria-live="polite"`, Enter envia e Shift+Enter quebra linha.
+- Página dedicada `/assistant` em `PageHeader` + grid `lg:grid-cols-[minmax(0,1fr)_18rem]`.
+- Widget `components/bot/bot-widget.tsx` montado no layout `(dashboard)`: botão circular fixo no canto inferior direito, painel `fixed` com minimizar e link para tela cheia; não aparece em `/assistant` nem quando `botWidgetEnabled` é falso.
+- Configuração na aba `Raysse Bot` de `/settings`: nome, preferências de resposta e exibição do widget, salvas por `updateBotSettingsAction`.
+- Sempre usar os componentes `Button`, `Textarea` e os tokens do design system; não criar um segundo chat independente.
+
 ## Empty states
 
 - Bloco `border rounded-lg p-8/p-10 text-sm text-muted-foreground text-center`.

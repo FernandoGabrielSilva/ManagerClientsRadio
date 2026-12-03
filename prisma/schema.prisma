@@ -65,6 +65,9 @@ model User {
   notificationsEnabled  Boolean   @default(true)
   defaultContactFrequency Int     @default(14)
   autoClearCompletedJobs Boolean  @default(false)
+  botName               String    @default("Raysse Bot")
+  botInstructions       String?   @db.Text
+  botWidgetEnabled      Boolean   @default(true)
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 

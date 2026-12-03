@@ -11,6 +11,7 @@ import {
   Plug,
   Bell,
   Users as UsersIcon,
+  Bot,
   Loader2,
   LogOut,
 } from "lucide-react";
@@ -26,6 +27,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
@@ -36,6 +38,7 @@ import {
 } from "@/components/ui/dialog";
 import { THEME_PRESETS } from "@/lib/color-utils";
 import { logoutAction } from "@/app/actions/auth";
+import { updateBotSettingsAction } from "@/app/actions/bot";
 
 import { applyThemeColor } from "@/lib/color-utils";
 import {
@@ -59,6 +62,7 @@ export function SettingsView({
   users,
   notifications,
   initialTab,
+  aiConfigured = false,
 }: {
   user: {
     id: string;
@@ -75,10 +79,14 @@ export function SettingsView({
     role?: string;
     hasPassword: boolean;
     autoClearCompletedJobs: boolean;
+    botName: string;
+    botInstructions: string | null;
+    botWidgetEnabled: boolean;
   };
   users?: { id: string; name: string | null; email: string; role: string }[];
   notifications?: { id: string; title: string; message: string; read: boolean; createdAt: Date | string }[];
   initialTab?: string;
+  aiConfigured?: boolean;
 }) {
   const router = useRouter();
   const unreadNotifications = (notifications ?? []).filter((n) => !n.read).length;
@@ -102,6 +110,9 @@ export function SettingsView({
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [activeJobTitle, setActiveJobTitle] = useState<string | null>(null);
   const [autoClearCompletedJobs, setAutoClearCompletedJobs] = useState(user.autoClearCompletedJobs);
+  const [botName, setBotName] = useState(user.botName);
+  const [botInstructions, setBotInstructions] = useState(user.botInstructions ?? "");
+  const [botWidgetEnabled, setBotWidgetEnabled] = useState(user.botWidgetEnabled);
   const [busy, setBusy] = useState<string | null>(null);
 
   function errorMessage(error: unknown, fallback = "Erro inesperado.") {
@@ -366,12 +377,35 @@ export function SettingsView({
     }
   }
 
+  async function saveBot(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBusy("bot");
+    try {
+      const res = await updateBotSettingsAction({
+        botName,
+        botInstructions: botInstructions.trim() || null,
+        botWidgetEnabled,
+      });
+      if (res?.error) {
+        toast.add({ title: "Erro", description: res.error });
+      } else {
+        toast.add({ title: "Raysse Bot atualizado" });
+        router.refresh();
+      }
+    } catch (error) {
+      toast.add({ title: "Erro", description: errorMessage(error) });
+    } finally {
+      setBusy(null);
+    }
+  }
+
   const tabs = [
     { key: "profile", label: "Perfil", icon: User },
     { key: "password", label: "Senha", icon: Lock },
     { key: "theme", label: "Tema", icon: Palette },
     { key: "integrations", label: "Integrações", icon: Plug },
     { key: "notifications", label: "Preferências de notificação", icon: Bell },
+    { key: "bot", label: "Raysse Bot", icon: Bot },
     { key: "tasks", label: "Processos em segundo plano", icon: Loader2 },
     ...(user.role === "admin"
       ? [{ key: "users", label: "Usuários", icon: UsersIcon }]
@@ -786,6 +820,70 @@ export function SettingsView({
               </form>
               </div>
 
+            </div>
+          )}
+
+          {tab === "bot" && (
+            <div className="space-y-4">
+              <h2 className="text-lg font-semibold">Raysse Bot</h2>
+              <form onSubmit={saveBot} className="flex flex-col gap-4 max-w-xl">
+                <div className="space-y-2">
+                  <Label htmlFor="bot-name">Nome do assistente</Label>
+                  <Input
+                    id="bot-name"
+                    value={botName}
+                    onChange={(event) => setBotName(event.target.value)}
+                    maxLength={40}
+                    className="w-full bg-background border-input"
+                    aria-describedby="bot-name-help"
+                  />
+                  <p id="bot-name-help" className="text-xs text-muted-foreground">
+                    Aparece no menu, na página do chat e no widget do canto da tela.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="bot-instructions">Preferências de resposta</Label>
+                  <Textarea
+                    id="bot-instructions"
+                    value={botInstructions}
+                    onChange={(event) => setBotInstructions(event.target.value)}
+                    maxLength={2000}
+                    rows={4}
+                    placeholder="Ex.: responda de forma curta e destaque prazos de vencimento."
+                    className="bg-background border-input"
+                    aria-describedby="bot-instructions-help"
+                  />
+                  <p id="bot-instructions-help" className="text-xs text-muted-foreground">
+                    Instruções extras usadas em todas as respostas. Opcional.
+                  </p>
+                </div>
+                <div className="flex items-center justify-between gap-4 rounded-lg border border-border p-3">
+                  <div className="space-y-1">
+                    <Label htmlFor="bot-widget">Mostrar chat flutuante</Label>
+                    <p className="text-xs text-muted-foreground">
+                      Exibe o botão do bot no canto inferior direito das páginas.
+                    </p>
+                  </div>
+                  <Switch
+                    id="bot-widget"
+                    checked={botWidgetEnabled}
+                    onCheckedChange={setBotWidgetEnabled}
+                  />
+                </div>
+                <div className="space-y-2 rounded-lg border border-border bg-muted/40 p-3 text-sm">
+                  <p className="font-medium">Status do provedor</p>
+                  <p className="text-muted-foreground">
+                    {aiConfigured
+                      ? "IA conectada e pronta para responder."
+                      : "IA não configurada. Defina AI_API_KEY no ambiente para ativar as respostas."}
+                  </p>
+                </div>
+                <div>
+                  <Button type="submit" disabled={busy === "bot"}>
+                    {busy === "bot" ? "Salvando..." : "Salvar"}
+                  </Button>
+                </div>
+              </form>
             </div>
           )}
 

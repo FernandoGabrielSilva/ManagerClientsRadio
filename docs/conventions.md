@@ -40,6 +40,12 @@ pnpm
 
 > Descreva o padrão de nomes de arquivos, pastas, funções, classes, testes e commits.
 
+## Variáveis de ambiente
+
+- `DATABASE_URL` (Neon/PostgreSQL), `NEXTAUTH_SECRET`/`NEXTAUTH_URL`, `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `CRON_SECRET`.
+- Raysse Bot: `AI_API_KEY` (obrigatória para ativar), `AI_BASE_URL` (padrão `https://opencode.ai/zen/v1`) e `AI_MODEL` (padrão `deepseek-v4.1-flash-free`). São lidas apenas no servidor; nunca expor em componentes client.
+- Toda variável nova deve ser adicionada ao `.env.example` (sem segredos reais) e configurada também na Vercel.
+
 ## Dependências
 
 > Regras para adicionar, atualizar ou remover dependências.

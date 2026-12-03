@@ -14,6 +14,7 @@ Documento de referência para garantir que módulos com funcionalidades semelhan
 | Notificações | `/notifications` | feed | — | — | — | — | — | marcar lida/todas | — | — | — | — | — | — |
 | Dashboard | `/dashboard` | cards/listas | — | — | — | — | — | — | — | — | — | — | — | — |
 | Configurações | `/settings` | — | — | — | — | — | — | — | abas internas (`?tab=`) | — | sim | — | — | — |
+| Raysse Bot | `/assistant` | chat | — | — | — | — | — | — | — | — | — | — | — | — |
 
 ## Funcionalidades por módulo
 
@@ -67,10 +68,17 @@ Documento de referência para garantir que módulos com funcionalidades semelhan
 - Cards informativos das abas.
 
 ### Configurações (`/settings`)
-- Abas: Perfil, Senha, Tema, Integrações, Preferências de notificação, Processos em segundo plano, Usuários (admin).
+- Abas: Perfil, Senha, Tema, Integrações, Preferências de notificação, Raysse Bot, Processos em segundo plano, Usuários (admin).
 - Deep-link por `?tab=` com whitelist e `router.replace({ scroll: false })`; retorno do Google para `?tab=integrations`.
-- Perfil, senha, tema (presets/cor/modo), Google Calendar, preferências, jobs, papéis. `autoCreateEvents`/`googleCalendarId` pertencem somente a Integrações. A aba Perfil inclui o botão `Sair da conta` (logout via server action).
+- Perfil, senha, tema (presets/cor/modo), Google Calendar, preferências, bot, jobs, papéis. `autoCreateEvents`/`googleCalendarId` pertencem somente a Integrações. A aba Perfil inclui o botão `Sair da conta` (logout via server action).
 - Abas controladas por estado (não usa `Tabs`), com `<nav aria-label>`, `role="tablist"`, `aria-selected`, `aria-controls` e navegação por setas/Home/End.
+
+### Raysse Bot (`/assistant`)
+- Chat com página dedicada e widget flutuante minimizável no canto inferior direito (oculto em `/assistant` e controlado por `botWidgetEnabled`).
+- Respostas em português com base em clientes, contratos e lembretes do usuário, em modo somente leitura.
+- Configuração na aba `Raysse Bot` de `/settings?tab=bot`: nome do assistente, preferências de resposta e exibição do widget.
+- Provedor compatível com OpenAI configurado por `AI_API_KEY`/`AI_BASE_URL`/`AI_MODEL`; sem chave, a UI explica como configurar.
+- Limite de 20 mensagens por minuto por usuário.
 
 ### Notificações (`/notifications`)
 - Feed de notificações; marcar como lida/todas.

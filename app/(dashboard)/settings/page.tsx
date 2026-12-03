@@ -1,6 +1,7 @@
 import { auth } from "@/auth";
 import { prisma } from "@/lib/db";
 import { SettingsView } from "@/components/settings/settings-view";
+import { isAiConfigured } from "@/lib/ai";
 
 const SETTINGS_TAB_KEYS = [
   "profile",
@@ -8,6 +9,7 @@ const SETTINGS_TAB_KEYS = [
   "theme",
   "integrations",
   "notifications",
+  "bot",
   "tasks",
   "users",
 ] as const;
@@ -30,6 +32,7 @@ export default async function SettingsPage({
       id: true, name: true, email: true, image: true, themeColor: true, themeMode: true,
       googleCalendarConnected: true, notificationsEnabled: true, autoCreateEvents: true,
       defaultContactFrequency: true, googleCalendarId: true, role: true, autoClearCompletedJobs: true,
+      botName: true, botInstructions: true, botWidgetEnabled: true,
     },
   });
   if (!user) return null;
@@ -56,5 +59,8 @@ export default async function SettingsPage({
     role: user.role,
     hasPassword,
     autoClearCompletedJobs: user.autoClearCompletedJobs,
-  }} users={users} notifications={notifications} initialTab={initialTab} />;
+    botName: user.botName,
+    botInstructions: user.botInstructions,
+    botWidgetEnabled: user.botWidgetEnabled,
+  }} users={users} notifications={notifications} initialTab={initialTab} aiConfigured={isAiConfigured()} />;
 }

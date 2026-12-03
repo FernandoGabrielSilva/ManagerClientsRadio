@@ -15,7 +15,7 @@
 - `(public)`: `/privacidade`, `/termos`.
 - `api`: `auth/[...nextauth]`, `cron/notifications`, `google/sync`.
 
-Páginas principais: `/dashboard`, `/clients`, `/clients/new`, `/clients/[id]`, `/contracts`, `/contracts/new` (redirect), `/contracts/[id]`, `/reminders`, `/spreadsheet`, `/trash`, `/settings`, `/notifications`, `/calendar` (redirect para `/dashboard#calendario`). O estado de busca/filtros/ordenação/paginação das listas vive na URL; `/settings?tab=` seleciona a aba.
+Páginas principais: `/dashboard`, `/clients`, `/clients/new`, `/clients/[id]`, `/contracts`, `/contracts/new` (redirect), `/contracts/[id]`, `/reminders`, `/spreadsheet`, `/assistant`, `/trash`, `/settings`, `/notifications`, `/calendar` (redirect para `/dashboard#calendario`). O estado de busca/filtros/ordenação/paginação das listas vive na URL; `/settings?tab=` seleciona a aba.
 
 ## Auth & Proxy
 
@@ -33,7 +33,7 @@ Páginas principais: `/dashboard`, `/clients`, `/clients/new`, `/clients/[id]`, 
 
 ## Server Actions (`app/actions/*`)
 
-- `auth.ts`, `clients.ts`, `contracts.ts`, `reminders.ts` (inclui `bulkSetRemindersDoneAction`), `events.ts`, `notifications.ts`, `settings.ts`, `spreadsheet.ts`, `background-jobs.ts`, `trash.ts`.
+- `auth.ts`, `clients.ts`, `contracts.ts`, `reminders.ts` (inclui `bulkSetRemindersDoneAction`), `events.ts`, `notifications.ts`, `settings.ts`, `spreadsheet.ts`, `background-jobs.ts`, `trash.ts`, `bot.ts`.
 - Padrão: validar Zod → checar auth/ownership → mutar Prisma → `revalidatePath`.
 - Retorno: `{ success: true }` ou `{ error: "mensagem" }`.
 - Operações em lote recebem arrays de IDs e validam escopo.
@@ -50,6 +50,8 @@ Páginas principais: `/dashboard`, `/clients`, `/clients/new`, `/clients/[id]`, 
 - `components/layout/breadcrumb.tsx` e `components/layout/view-tabs.tsx`: trilha de navegação e abas de visão compartilhadas.
 - `background-jobs.ts`: criação/execução de jobs.
 - `google-calendar.ts`: sincronização.
+- `ai.ts`: cliente mínimo para provedores compatíveis com OpenAI (`AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL`), com timeout e mensagens de erro amigáveis.
+- `bot-context.ts`: resumo somente leitura da carteira do usuário (clientes, contratos, lembretes) usado como contexto do Raysse Bot.
 
 ## Funcionalidades compartilhadas
 
@@ -57,6 +59,7 @@ Páginas principais: `/dashboard`, `/clients`, `/clients/new`, `/clients/[id]`, 
 - Jobs em background para importação/sincronização; UI faz polling.
 - Google Calendar (opcional): criar/remover/sincronizar eventos.
 - Notificações in-app + navegador (service worker `/sw.js`).
+- Raysse Bot: assistente com página dedicada (`/assistant`), widget flutuante minimizável e configuração por usuário (`botName`, `botInstructions`, `botWidgetEnabled`). Consulta os dados em modo somente leitura e responde via provedor compatível com OpenAI; sem `AI_API_KEY` a UI orienta a configuração.
 - Importação/exportação XLSX/PDF com modelo unificado.
 - Temas claro/escuro/presets persistidos no usuário.
 - Navegação principal compartilhada (`lib/navigation.ts`) entre desktop/mobile, com `aria-current="page"` no item ativo.

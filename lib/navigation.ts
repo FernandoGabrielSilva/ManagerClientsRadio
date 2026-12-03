@@ -1,5 +1,6 @@
 import {
   Bell,
+  Bot,
   CalendarDays,
   FileSpreadsheet,
   FileText,
@@ -44,6 +45,7 @@ export const navGroups: NavGroup[] = [
   {
     label: "Sistemas",
     items: [
+      { href: "/assistant", label: "Raysse Bot", icon: Bot },
       { href: "/spreadsheet", label: "Planilha", icon: FileSpreadsheet },
       { href: "/settings", label: "Configurações", icon: Settings },
     ],
