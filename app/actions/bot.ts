@@ -10,11 +10,11 @@ import { buildWorkspaceContext } from "@/lib/bot-context";
 
 const messageSchema = z.object({
   role: z.enum(["user", "assistant"]),
-  content: z.string().trim().min(1, "Mensagem vazia").max(4000, "Mensagem muito longa"),
+  content: z.string().trim().min(1, "Mensagem vazia").max(12000, "Mensagem muito longa"),
 });
 
 const sendSchema = z.object({
-  messages: z.array(messageSchema).min(1).max(16),
+  messages: z.array(messageSchema).min(1).max(32),
 });
 
 const botSettingsSchema = z.object({

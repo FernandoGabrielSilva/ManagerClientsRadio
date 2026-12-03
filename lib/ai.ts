@@ -83,7 +83,7 @@ export async function createChatCompletion(messages: ChatMessage[], config: AiCo
         model: config.model,
         messages,
         temperature: 0.4,
-        max_tokens: 1500,
+        max_tokens: 4096,
         stream: false,
       }),
       signal: controller.signal,
