@@ -45,7 +45,7 @@ export default async function SpreadsheetPage() {
             <FileSpreadsheet className="h-5 w-5 text-primary" /> Modelo oficial — 6 abas
           </CardTitle>
         </CardHeader>
-        <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 motion-stagger">
           {sheets.map((sheet) => {
             const Icon = sheet.icon;
             return (

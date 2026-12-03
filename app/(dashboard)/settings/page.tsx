@@ -10,6 +10,7 @@ const SETTINGS_TAB_KEYS = [
   "integrations",
   "notifications",
   "bot",
+  "animations",
   "tasks",
   "users",
 ] as const;
@@ -32,7 +33,7 @@ export default async function SettingsPage({
       id: true, name: true, email: true, image: true, themeColor: true, themeMode: true,
       googleCalendarConnected: true, notificationsEnabled: true, autoCreateEvents: true,
       defaultContactFrequency: true, googleCalendarId: true, role: true, autoClearCompletedJobs: true,
-      botName: true, botInstructions: true, botWidgetEnabled: true,
+      botName: true, botInstructions: true, botWidgetEnabled: true, animationsEnabled: true,
     },
   });
   if (!user) return null;
@@ -62,5 +63,6 @@ export default async function SettingsPage({
     botName: user.botName,
     botInstructions: user.botInstructions,
     botWidgetEnabled: user.botWidgetEnabled,
+    animationsEnabled: user.animationsEnabled,
   }} users={users} notifications={notifications} initialTab={initialTab} aiConfigured={isAiConfigured()} />;
 }

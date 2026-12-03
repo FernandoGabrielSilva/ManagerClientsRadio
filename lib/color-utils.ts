@@ -44,18 +44,34 @@ export function applyThemeColor(hex: string) {
   const accentC = Math.max(primaryC * 0.45, dark ? 0.02 : 0.01);
   const accentFg = dark ? "oklch(0.96 0 0)" : "oklch(0.22 0 0)";
 
-  root.style.setProperty("--primary", `oklch(${primaryL.toFixed(3)} ${primaryC.toFixed(3)} ${h.toFixed(1)})`);
+  const primary = `oklch(${primaryL.toFixed(3)} ${primaryC.toFixed(3)} ${h.toFixed(1)})`;
+  const accent = `oklch(${accentL.toFixed(3)} ${accentC.toFixed(3)} ${h.toFixed(1)})`;
+  const sidebarBg = dark
+    ? `oklch(0.13 ${(Math.min(primaryC * 0.12, 0.02)).toFixed(3)} ${h.toFixed(1)} / 82%)`
+    : `oklch(0.97 ${(Math.min(primaryC * 0.08, 0.015)).toFixed(3)} ${h.toFixed(1)} / 85%)`;
+  const sidebarFg = dark ? "oklch(0.95 0.005 250)" : "oklch(0.22 0.01 250)";
+  const sidebarAccent = dark
+    ? `oklch(0.22 ${(Math.min(primaryC * 0.18, 0.03)).toFixed(3)} ${h.toFixed(1)} / 70%)`
+    : `oklch(0.93 ${(Math.min(primaryC * 0.12, 0.02)).toFixed(3)} ${h.toFixed(1)} / 80%)`;
+  const sidebarBorder = dark ? "oklch(1 0 0 / 10%)" : "oklch(0 0 0 / 8%)";
+
+  root.style.setProperty("--primary", primary);
   root.style.setProperty("--primary-foreground", fg);
-  root.style.setProperty("--ring", `oklch(${primaryL.toFixed(3)} ${primaryC.toFixed(3)} ${h.toFixed(1)})`);
-  root.style.setProperty("--accent", `oklch(${accentL.toFixed(3)} ${accentC.toFixed(3)} ${h.toFixed(1)})`);
+  root.style.setProperty("--ring", primary);
+  root.style.setProperty("--accent", accent);
   root.style.setProperty("--accent-foreground", accentFg);
-  root.style.setProperty("--sidebar-primary", `oklch(${primaryL.toFixed(3)} ${primaryC.toFixed(3)} ${h.toFixed(1)})`);
+  root.style.setProperty("--sidebar", sidebarBg);
+  root.style.setProperty("--sidebar-foreground", sidebarFg);
+  root.style.setProperty("--sidebar-primary", primary);
   root.style.setProperty("--sidebar-primary-foreground", fg);
-  root.style.setProperty("--sidebar-ring", `oklch(${primaryL.toFixed(3)} ${primaryC.toFixed(3)} ${h.toFixed(1)})`);
+  root.style.setProperty("--sidebar-accent", sidebarAccent);
+  root.style.setProperty("--sidebar-accent-foreground", accentFg);
+  root.style.setProperty("--sidebar-border", sidebarBorder);
+  root.style.setProperty("--sidebar-ring", primary);
 }
 
 export const THEME_PRESETS = [
-  { name: "Padrão", color: "#171717" },
+  { name: "Padrão", color: "#404040" },
   { name: "Ocean", color: "#0ea5e9" },
   { name: "Sunset", color: "#f97316" },
   { name: "Forest", color: "#22c55e" },

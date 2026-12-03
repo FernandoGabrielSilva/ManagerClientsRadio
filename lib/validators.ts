@@ -42,6 +42,7 @@ export const clientSchema = z.object({
   vendorId: z.string().optional().nullable(),
   responsible: z.string().optional().nullable(),
   commercialStatus: z.string().optional().nullable(),
+  clientStatus: z.enum(["Em andamento","Pendente","Atrasado","Concluído"]).optional().nullable(),
   contactType: z.string().optional().nullable(),
   nextAction: z.string().optional().nullable(),
   nextActionDate: z.string().optional().nullable(),

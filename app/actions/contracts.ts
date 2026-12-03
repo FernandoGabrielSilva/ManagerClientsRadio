@@ -315,3 +315,23 @@ export async function importContractsAction(rows: Record<string, unknown>[]) {
   revalidatePath("/contracts");
   return { success: true, count, skipped, total: safeRows.length };
 }
+
+export async function toggleContractConcludedAction(id: string) {
+  const session = await auth();
+  const userId = session!.user!.id as string;
+  const role = (session!.user as { role?: string }).role;
+  const where = role === "admin" ? { id } : { id, vendorId: userId };
+  const contract = await prisma.contract.findFirst({ where, select: { status: true, endDate: true } });
+  if (!contract) return { error: "Contrato não encontrado" };
+  const isConcluded = contract.status === "concluded";
+  let nextStatus: "active" | "near_expiry" | "expired" | "concluded" = "concluded";
+  if (isConcluded) {
+    const days = Math.floor((new Date(contract.endDate).getTime() - Date.now()) / 86400000);
+    nextStatus = days < 0 ? "expired" : days <= 30 ? "near_expiry" : "active";
+  }
+  await prisma.contract.update({ where: { id }, data: { status: nextStatus } });
+  revalidatePath("/contracts");
+  revalidatePath(`/contracts/${id}`);
+  revalidatePath("/dashboard");
+  return { success: true, status: nextStatus };
+}

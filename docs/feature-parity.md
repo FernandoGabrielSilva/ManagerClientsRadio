@@ -6,7 +6,7 @@ Documento de referência para garantir que módulos com funcionalidades semelhan
 
 | Módulo | Rota | Lista | Busca | Filtros | Ordenação | Paginação | Seleção | Ações em massa | Visões | Criar | Editar | Detalhe | Import | Export |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Clientes | `/clients` | sim | sim | status, responsável | sim | 30 | sim (checkbox + long-press) | arquivar, excluir | ativos/arquivados | página + dialog | dialog | sim | sim | Excel + PDF |
+| Clientes | `/clients` | sim | sim | situação comercial, responsável | sim | 30 | sim (checkbox + long-press) | arquivar, excluir | ativos/arquivados | página + dialog | dialog | sim | sim | Excel + PDF |
 | Contratos | `/contracts` | sim | sim | tipo, status | sim | 30 | sim (checkbox + long-press) | arquivar, excluir | ativos/arquivados | dialog | dialog | sim | sim | Excel + PDF |
 | Lembretes | `/reminders` | sim | sim | tipo, status | sim | 30 | sim (checkbox + long-press) | concluir/reabrir, arquivar, excluir | ativos/arquivados | dialog | dialog | não | não | não |
 | Lixeira | `/trash` | sim | sim | tipo | não | 30 | sim (checkbox) | restaurar, excluir definitivo | clientes/contratos/lembretes | — | — | — | — | — |
@@ -26,6 +26,9 @@ Documento de referência para garantir que módulos com funcionalidades semelhan
 - Exclusão de evento personalizado e de lembrete com `AlertDialog`; eventos automáticos dos clientes não são excluíveis manualmente. Soft delete de lembrete é descrito como tal (pode ser restaurado na lixeira).
 
 ### Clientes (`/clients`, `/clients/new`, `/clients/[id]`)
+- Coluna **Status** (badge): Em andamento, Pendente, Atrasado, Concluído.
+- Coluna **Conclusão**: ícone sempre visível para marcar/reabrir cliente como Concluído (`updateClientStatusAction`).
+- Coluna **Editar**: botão de lápis para edição.
 - Lista com busca, filtros, sort, paginação, seleção em massa; estado persistido na URL (`?q=&status=&vendor=&sort=&page=&pageSize=`).
 - Visões ativos/arquivados via `ViewTabs` compartilhado, com `aria-current`.
 - Arquivar, mover para a lixeira (soft delete), restaurar, excluir permanentemente (somente `/trash`).

@@ -6,6 +6,8 @@ import { Bell, Menu, Radio } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { logoutAction } from "@/app/actions/auth";
+import { LogOut } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import Link from "next/link";
 import { toast } from "@/components/ui/toast";
@@ -240,6 +242,16 @@ export function Topbar({ user, notifications }: { user: { name?: string | null; 
             </DropdownMenuLabel></DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => router.push("/settings")}>Preferências da conta</DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onClick={async () => {
+                await logoutAction();
+              }}
+              variant="destructive"
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+              Sair da conta
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>

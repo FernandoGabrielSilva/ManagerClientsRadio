@@ -12,7 +12,7 @@ async function main() {
         name: "Demo User",
         email,
         passwordHash: await bcrypt.hash("password123", 10),
-        themeColor: "#6366f1",
+        themeColor: "#404040",
         themeMode: "light",
       },
     });

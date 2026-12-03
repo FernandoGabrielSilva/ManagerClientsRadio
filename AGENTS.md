@@ -20,6 +20,7 @@ Estas regras valem para **todas** as implementações futuras. Não é necessár
 | `docs/design-system.md` | Cores, tipografia, espaçamentos, layout, responsividade, tokens. |
 | `docs/component-patterns.md` | Formulários, tabelas, diálogos, filtros, toasts, import/export, loading. |
 | `docs/feature-parity.md` | Funcionalidades por módulo e paridade entre abas/listas. |
+| `docs/skills-combined.md` | Animações frontend (ui-styling → ui-ux-pro-max → ui-visual-composition) |
 
 Antes de criar ou alterar uma página/componente, leia os documentos relacionados e siga o padrão existente.
 
@@ -210,3 +211,4 @@ Toda nova implementação deve seguir automaticamente:
 - [ ] Atualizei a documentação se criei um padrão reutilizável.
 - [ ] Verifiquei que não adicionei secrets ou dados sensíveis.
 - [ ] (UI) Verifiquei responsividade, acessibilidade, loading, vazio e erro.
+- [ ] **(Animações)** Verifiquei se usou os padrões de `docs/skills-combined.md` (ui-styling → ui-ux-pro-max → ui-visual-composition).

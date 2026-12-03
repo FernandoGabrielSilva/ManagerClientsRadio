@@ -24,23 +24,24 @@ import {
 import { formatDate } from "@/lib/date-utils";
 import { differenceInDays } from "date-fns";
 import { toast } from "@/components/ui/toast";
-import { archiveContractsAction, deleteContractsAction, restoreContractsAction } from "@/app/actions/contracts";
+import { archiveContractsAction, deleteContractsAction, restoreContractsAction, toggleContractConcludedAction } from "@/app/actions/contracts";
 import { ContractForm } from "@/components/contracts/contract-form";
-import { Pencil } from "lucide-react";
+import { CheckCircle2, Pencil } from "lucide-react";
 import type { Contract } from "@/generated/prisma/client";
 import type { ListQuery } from "@/lib/list-query";
 import { buildQueryString, listQueryHref } from "@/lib/list-query";
 import { matchesQuery, normalizeText } from "@/lib/search";
+import { cn } from "@/lib/utils";
 
 type ContractRow = Contract & {
   client?: { id: string; name: string | null } | null;
   vendor?: { name: string | null } | null;
 };
 
-type StatusLabel = "Ativo" | "Perto de Vencer" | "Vencido";
+type StatusLabel = "Ativo" | "Perto de Vencer" | "Vencido" | "Concluído";
 type ConfirmType = "archive" | "delete" | "restore";
 
-const STATUS_LABELS: StatusLabel[] = ["Ativo", "Perto de Vencer", "Vencido"];
+const STATUS_LABELS: StatusLabel[] = ["Ativo", "Perto de Vencer", "Vencido", "Concluído"];
 
 /** Aceita tanto os rótulos exibidos quanto os valores internos (active/near_expiry/expired). */
 const STATUS_ALIASES: Record<string, StatusLabel> = {
@@ -51,6 +52,9 @@ const STATUS_ALIASES: Record<string, StatusLabel> = {
   "perto de vencer": "Perto de Vencer",
   expired: "Vencido",
   vencido: "Vencido",
+  concluded: "Concluído",
+  concluido: "Concluído",
+  concluído: "Concluído",
 };
 
 function canonicalStatus(value: string): StatusLabel | null {
@@ -61,6 +65,7 @@ function canonicalStatus(value: string): StatusLabel | null {
 }
 
 function contractStatus(c: ContractRow): StatusLabel {
+  if ((c as ContractRow & { status?: string }).status === "concluded") return "Concluído";
   const days = differenceInDays(new Date(c.endDate), new Date());
   return days < 0 ? "Vencido" : days <= 30 ? "Perto de Vencer" : "Ativo";
 }
@@ -133,6 +138,7 @@ export function ContractTable({
   const [confirm, setConfirm] = useState<{ type: ConfirmType | ""; open: boolean }>({ type: "", open: false });
   const [editContract, setEditContract] = useState<ContractRow | null>(null);
   const [loading, setLoading] = useState(false);
+  const [statusBusyId, setStatusBusyId] = useState<string | null>(null);
   const [page, setPage] = useState(initialQuery.page);
   const [pageSize, setPageSize] = useState(initialQuery.pageSize);
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -280,6 +286,23 @@ export function ContractTable({
     router.push(detailHref(id));
   }
 
+  async function toggleConcluded(c: ContractRow) {
+    setStatusBusyId(c.id);
+    try {
+      const res = await toggleContractConcludedAction(c.id);
+      if (res?.error) {
+        toast.add({ type: "error", title: "Não foi possível atualizar status", description: res.error });
+      } else {
+        toast.add({ type: "success", title: res.status === "concluded" ? "Contrato concluído" : "Contrato reaberto" });
+        router.refresh();
+      }
+    } catch (error) {
+      toast.add({ type: "error", title: "Não foi possível atualizar status", description: error instanceof Error ? error.message : "Erro inesperado." });
+    } finally {
+      setStatusBusyId(null);
+    }
+  }
+
   async function runAction() {
     if (!confirm.type) return;
     const action = confirm.type;
@@ -405,14 +428,23 @@ export function ContractTable({
               <TableHead className="text-right">Término</TableHead>
               <TableHead className="text-right">Dias</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead className="w-10 text-right"><span className="sr-only">Ações</span></TableHead>
+              <TableHead className="w-16 text-center">Conclusão</TableHead>
+              <TableHead className="w-16 text-center">Editar</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {paged.map((c) => {
-              const days = differenceInDays(new Date(c.endDate), new Date());
+              const rawDays = differenceInDays(new Date(c.endDate), new Date());
               const status = contractStatus(c);
-              const variant: "destructive" | "secondary" | "outline" = days < 0 ? "destructive" : days <= 30 ? "secondary" : "outline";
+              const days = status === "Concluído" ? 0 : rawDays;
+              const badgeClass =
+                status === "Concluído"
+                  ? "bg-emerald-500/15 text-emerald-600 border-emerald-500/30"
+                  : status === "Vencido"
+                    ? "bg-destructive/15 text-destructive border-destructive/30"
+                    : status === "Perto de Vencer"
+                      ? "bg-amber-500/15 text-amber-600 border-amber-500/30"
+                      : "bg-primary/10 text-primary border-primary/30";
               return (
                 <TableRow
                   key={c.id}
@@ -454,8 +486,19 @@ export function ContractTable({
                   <TableCell className="text-muted-foreground tabular-nums">{formatDate(c.startDate)}</TableCell>
                   <TableCell className="text-right tabular-nums">{formatDate(c.endDate)}</TableCell>
                   <TableCell className="text-right tabular-nums">{days}</TableCell>
-                  <TableCell><Badge variant={variant} className="font-normal">{status}</Badge></TableCell>
-                  <TableCell onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+                  <TableCell><Badge variant="outline" className={cn("font-normal", badgeClass)}>{status}</Badge></TableCell>
+                  <TableCell className="text-center" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+                    <Button
+                      size="sm"
+                      variant={status === "Concluído" ? "secondary" : "ghost"}
+                      aria-label={status === "Concluído" ? `Reabrir contrato ${c.number ?? c.id}` : `Concluir contrato ${c.number ?? c.id}`}
+                      disabled={statusBusyId === c.id}
+                      onClick={async (e) => { e.stopPropagation(); await toggleConcluded(c); }}
+                    >
+                      <CheckCircle2 className={cn("h-4 w-4", status === "Concluído" ? "text-emerald-600" : "")} />
+                    </Button>
+                  </TableCell>
+                  <TableCell className="text-center" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
                     <Button
                       size="sm"
                       variant="ghost"

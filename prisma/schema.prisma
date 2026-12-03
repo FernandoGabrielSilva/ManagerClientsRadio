@@ -23,6 +23,7 @@ enum ContractState {
   active
   near_expiry
   expired
+  concluded
 }
 
 enum ReminderType {
@@ -55,7 +56,7 @@ model User {
   image                 String?
   passwordHash          String?
   role                  UserRole  @default(vendor)
-  themeColor            String    @default("#6366f1")
+  themeColor            String    @default("#404040")
   themeMode             String    @default("dark")
   googleCalendarConnected Boolean @default(false)
   googleAccessToken     String?
@@ -68,6 +69,7 @@ model User {
   botName               String    @default("Raysse Bot")
   botInstructions       String?   @db.Text
   botWidgetEnabled      Boolean   @default(true)
+  animationsEnabled     Boolean   @default(true)
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 
@@ -141,6 +143,7 @@ model Client {
   videoMonthDay        Int?
   responsible          String?
   commercialStatus     String?
+  clientStatus         String          @default("Em andamento")
   contactType          String?
   nextAction           String?
   nextActionDate       DateTime?

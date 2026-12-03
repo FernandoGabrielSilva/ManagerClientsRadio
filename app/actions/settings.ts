@@ -61,6 +61,7 @@ export async function updateNotificationPrefsAction(prefs: {
   autoCreateEvents?: boolean;
   defaultContactFrequency?: number;
   googleCalendarId?: string | null;
+  animationsEnabled?: boolean;
 }) {
   const userId = await getUserId();
   await prisma.user.update({ where: { id: userId }, data: prefs });

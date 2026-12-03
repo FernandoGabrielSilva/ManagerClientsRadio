@@ -26,7 +26,7 @@ export default async function AssistantPage() {
         description="Converse com o assistente sobre sua carteira de clientes, contratos e lembretes."
       />
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] motion-stagger">
         <Card className="min-w-0">
           <CardContent className="pt-6">
             <BotChat botName={botName} configured={configured} />

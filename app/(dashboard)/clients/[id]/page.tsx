@@ -62,7 +62,7 @@ export default async function ClientDetailPage({
       <Card>
         <CardHeader><CardTitle className="text-base">Informações do cliente</CardTitle></CardHeader>
         <CardContent>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 text-sm">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 text-sm motion-stagger">
             <div><div className="text-xs text-muted-foreground">Razão Social</div><div className="font-medium">{client.legalName ?? "—"}</div></div>
             <div><div className="text-xs text-muted-foreground">Nome Fantasia</div><div className="font-medium">{client.tradeName ?? client.name}</div></div>
             <div><div className="text-xs text-muted-foreground">CNPJ / CPF</div><div className="font-medium">{client.cnpj ?? "—"}</div></div>

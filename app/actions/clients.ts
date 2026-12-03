@@ -48,6 +48,7 @@ export async function createClientAction(data: z.infer<typeof clientSchema>) {
       needsAdChange: d.needsAdChange ?? false,
       responsible: d.responsible ?? null,
       commercialStatus: d.commercialStatus ?? null,
+      clientStatus: d.clientStatus ?? "Em andamento",
       contactType: d.contactType ?? null,
       nextAction: d.nextAction ?? null,
       nextActionDate: d.nextActionDate ? new Date(d.nextActionDate) : null,
@@ -100,6 +101,7 @@ export async function updateClientAction(id: string, data: z.infer<typeof client
       vendorId: d.vendorId || null,
       responsible: d.responsible ?? null,
       commercialStatus: d.commercialStatus ?? null,
+      clientStatus: d.clientStatus ?? undefined,
       contactType: d.contactType ?? null,
       nextAction: d.nextAction ?? null,
       nextActionDate: d.nextActionDate ? new Date(d.nextActionDate) : null,
@@ -212,14 +214,33 @@ export async function markNextContactDoneAction(id: string) {
   const session = await auth();
   const userId = session!.user!.id as string;
   const role = (session!.user as { role?: string }).role;
+  const client = await prisma.client.findUnique({ where: { id, userId }, select: { contactFrequencyDays: true } });
+  if (!client) return { error: "Cliente não encontrado" };
+  const now = new Date();
+  const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + (client.contactFrequencyDays || 14)));
   await prisma.client.update({
     where: { id, userId },
-    data: { nextContactAt: new Date() },
+    data: { lastContactAt: now, nextContactAt: next },
   });
   await ensureClientContactEventsForUser(userId, role);
   revalidatePath("/clients");
   revalidatePath(`/clients/${id}`);
   revalidatePath("/calendar");
+  revalidatePath("/dashboard");
+  return { success: true };
+}
+
+export async function updateClientStatusAction(id: string, clientStatus: string) {
+  const session = await auth();
+  const userId = session!.user!.id as string;
+  const allowed = ["Em andamento", "Pendente", "Atrasado", "Concluído"];
+  if (!allowed.includes(clientStatus)) return { error: "Status inválido" };
+  await prisma.client.update({
+    where: { id, userId },
+    data: { clientStatus },
+  });
+  revalidatePath("/clients");
+  revalidatePath(`/clients/${id}`);
   revalidatePath("/dashboard");
   return { success: true };
 }

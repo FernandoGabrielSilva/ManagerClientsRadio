@@ -3,6 +3,7 @@
 import { ThemeProvider as NextThemesProvider, useTheme } from "next-themes";
 import { useEffect } from "react";
 import { applyThemeColor, THEME_PRESETS } from "@/lib/color-utils";
+import { AnimationProvider } from "@/components/motion/animation-provider";
 
 function ThemeSync({ themeColor, themeMode }: { themeColor?: string; themeMode?: string }) {
   const { setTheme, resolvedTheme } = useTheme();
@@ -13,7 +14,7 @@ function ThemeSync({ themeColor, themeMode }: { themeColor?: string; themeMode?:
   }, [setTheme, themeMode]);
 
   useEffect(() => {
-    const color = themeColor || "#171717";
+    const color = themeColor || "#404040";
     const preset = THEME_PRESETS.find((p) => p.color === color);
     document.documentElement.classList.forEach((c) => { if (c.startsWith("theme-")) document.documentElement.classList.remove(c); });
     const cls = preset ? (preset.name === "Padrão" ? "theme-default" : "theme-" + preset.name.toLowerCase().replace(/[^a-z]/g, "")) : "theme-default";
@@ -27,11 +28,13 @@ function ThemeSync({ themeColor, themeMode }: { themeColor?: string; themeMode?:
   return null;
 }
 
-export function ThemeProvider({ children, themeColor, themeMode }: { children: React.ReactNode; themeColor?: string; themeMode?: string }) {
+export function ThemeProvider({ children, themeColor, themeMode, animationsEnabled }: { children: React.ReactNode; themeColor?: string; themeMode?: string; animationsEnabled?: boolean }) {
   return (
     <NextThemesProvider attribute="class" defaultTheme="dark" enableSystem={false} disableTransitionOnChange>
-      <ThemeSync themeColor={themeColor} themeMode={themeMode} />
-      {children}
+      <AnimationProvider enabled={animationsEnabled !== false}>
+        <ThemeSync themeColor={themeColor} themeMode={themeMode} />
+        {children}
+      </AnimationProvider>
     </NextThemesProvider>
   );
 }

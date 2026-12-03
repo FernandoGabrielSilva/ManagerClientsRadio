@@ -26,12 +26,13 @@ import { ClientForm } from "@/components/clients/client-form";
 import { toast } from "@/components/ui/toast";
 import { resolveNextContact, isNextContactOverdue, formatDate, weekdayLabel } from "@/lib/date-utils";
 import { buildQueryString, listQueryHref, type ListQuery } from "@/lib/list-query";
+import { cn } from "@/lib/utils";
 import { matchesQuery } from "@/lib/search";
 import {
   archiveClientsAction,
   deleteClientsAction,
   restoreClientsAction,
-  markNextContactDoneAction,
+  updateClientStatusAction,
 } from "@/app/actions/clients";
 import type { Client } from "@/generated/prisma/client";
 
@@ -39,8 +40,25 @@ type ClientRow = Client & { vendor?: { name: string | null } | null };
 
 type ConfirmType = "archive" | "delete" | "restore" | "";
 
-function resolveStatus(c: ClientRow) {
+function resolveCommercialStatus(c: ClientRow) {
   return (c.commercialStatus ?? c.contractStatus ?? "") as string;
+}
+
+function resolveContactStatus(c: ClientRow) {
+  const manual = (c as ClientRow & { clientStatus?: string | null }).clientStatus;
+  if (manual === "Concluído") return "Concluído";
+  const next = resolveNextContact(c);
+  if (!next) return "Sem data";
+  return isNextContactOverdue(c) ? "Atrasado" : "No prazo";
+}
+
+function contactStatusBadgeClass(status: string) {
+  switch (status) {
+    case "Concluído": return "bg-emerald-500/15 text-emerald-600 border-emerald-500/30";
+    case "Atrasado": return "bg-destructive/15 text-destructive border-destructive/30";
+    case "No prazo": return "bg-amber-500/15 text-amber-600 border-amber-500/30";
+    default: return "bg-muted text-muted-foreground border-border";
+  }
 }
 
 function compareNullableDate(a: Date | string | null | undefined, b: Date | string | null | undefined, dir: "asc" | "desc") {
@@ -72,7 +90,7 @@ export function ClientsTable({
   const [confirm, setConfirm] = useState<{ type: ConfirmType; open: boolean }>({ type: "", open: false });
   const [editClient, setEditClient] = useState<ClientRow | null>(null);
   const [loading, setLoading] = useState(false);
-  const [nextContactBusyId, setNextContactBusyId] = useState<string | null>(null);
+  const [clientStatusBusyId, setClientStatusBusyId] = useState<string | null>(null);
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressFired = useRef(false);
   const longPressStart = useRef<{ x: number; y: number } | null>(null);
@@ -93,33 +111,29 @@ export function ClientsTable({
     router.replace(listQueryHref("/clients", merged), { scroll: false });
   }
 
-  async function completeNextContact(id: string) {
-    setNextContactBusyId(id);
+
+  async function toggleClientConcluded(id: string, current: string) {
+    const next = current === "Concluído" ? "Em andamento" : "Concluído";
+    setClientStatusBusyId(id);
     try {
-      const res = await markNextContactDoneAction(id);
-      if (!res?.success) {
-        toast.add({
-          type: "error",
-          title: "Não foi possível concluir o contato",
-          description: "Tente novamente.",
-        });
+      const res = await updateClientStatusAction(id, next);
+      if (res?.error) {
+        toast.add({ type: "error", title: "Não foi possível atualizar status", description: res.error });
       } else {
-        toast.add({ type: "success", title: "Contato concluído", description: "O próximo contato foi atualizado." });
+        toast.add({ type: "success", title: next === "Concluído" ? "Cliente marcado como concluído" : "Cliente reaberto" });
         router.refresh();
       }
     } catch (error) {
-      toast.add({
-        type: "error",
-        title: "Não foi possível concluir o contato",
-        description: error instanceof Error ? error.message : "Erro inesperado.",
-      });
+      toast.add({ type: "error", title: "Não foi possível atualizar status", description: error instanceof Error ? error.message : "Erro inesperado." });
     } finally {
-      setNextContactBusyId(null);
+      setClientStatusBusyId(null);
     }
   }
 
+
+
   const statuses = useMemo(
-    () => Array.from(new Set(clients.map((c) => resolveStatus(c)).filter(Boolean))),
+    () => Array.from(new Set(clients.map((c) => resolveCommercialStatus(c)).filter(Boolean))),
     [clients],
   );
   const vendors = useMemo(
@@ -132,7 +146,7 @@ export function ClientsTable({
 
   const filtered = clients
     .filter((c) => {
-      const resolved = resolveStatus(c);
+      const resolved = resolveCommercialStatus(c);
       if (
         !matchesQuery(query, [
           c.name,
@@ -441,7 +455,7 @@ export function ClientsTable({
         aria-label="Lista de clientes"
         tabIndex={0}
       >
-        <Table className="min-w-[900px] w-full">
+        <Table className="min-w-[1080px] w-full">
           <TableHeader>
             <TableRow className="bg-muted/40 hover:bg-muted/40">
               <TableHead className="w-10">
@@ -454,13 +468,13 @@ export function ClientsTable({
               <TableHead>Cliente / anunciante</TableHead>
               <TableHead>Responsável</TableHead>
               <TableHead>Situação comercial</TableHead>
+              <TableHead>Status</TableHead>
               <TableHead>Próxima ação</TableHead>
               <TableHead>Vídeo</TableHead>
               <TableHead>Último contato</TableHead>
               <TableHead className="text-right">Próximo contato</TableHead>
-              <TableHead className="w-10 text-right">
-                <span className="sr-only">Ações</span>
-              </TableHead>
+              <TableHead className="w-16 text-center">Conclusão</TableHead>
+              <TableHead className="w-16 text-center">Editar</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -498,7 +512,12 @@ export function ClientsTable({
                 <TableCell className="text-muted-foreground">{c.responsible ?? "—"}</TableCell>
                 <TableCell>
                   <Badge variant="outline" className="font-normal">
-                    {resolveStatus(c) || "—"}
+                    {resolveCommercialStatus(c) || "—"}
+                  </Badge>
+                </TableCell>
+                <TableCell>
+                  <Badge variant="outline" className={cn("font-normal", contactStatusBadgeClass(resolveContactStatus(c)))}>
+                    {resolveContactStatus(c)}
                   </Badge>
                 </TableCell>
                 <TableCell className="text-muted-foreground">
@@ -515,30 +534,24 @@ export function ClientsTable({
                     : weekdayLabel(c.videoWeekday)}
                 </TableCell>
                 <TableCell className="text-muted-foreground tabular-nums">{formatDate(c.lastContactAt)}</TableCell>
-                <TableCell className="text-right tabular-nums" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
-                  <div className="flex flex-col items-end gap-1">
-                    <span>{formatDate(resolveNextContact(c))}</span>
-                    {isNextContactOverdue(c) && (
-                      <div className="flex items-center gap-1">
-                        <span className="text-xs text-destructive">Atrasado</span>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-7"
-                          disabled={nextContactBusyId === c.id}
-                          aria-label={`Concluir próximo contato de ${c.name}`}
-                          onClick={async (e) => {
-                            e.stopPropagation();
-                            await completeNextContact(c.id);
-                          }}
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-                    )}
-                  </div>
+                <TableCell className="text-right tabular-nums">
+                  {formatDate(resolveNextContact(c))}
                 </TableCell>
-                <TableCell onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+                <TableCell className="text-center" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+                  <Button
+                    size="sm"
+                    variant={resolveContactStatus(c) === "Concluído" ? "secondary" : "ghost"}
+                    aria-label={resolveContactStatus(c) === "Concluído" ? `Reabrir cliente ${c.name}` : `Concluir cliente ${c.name}`}
+                    disabled={clientStatusBusyId === c.id}
+                    onClick={async (e) => {
+                      e.stopPropagation();
+                      await toggleClientConcluded(c.id, resolveContactStatus(c));
+                    }}
+                  >
+                    <CheckCircle2 className={cn("h-4 w-4", resolveContactStatus(c) === "Concluído" ? "text-emerald-600" : "")} />
+                  </Button>
+                </TableCell>
+                <TableCell className="text-center" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
                   <Button size="sm" variant="ghost" aria-label={`Editar cliente ${c.name}`} onClick={() => setEditClient(c)}>
                     <Pencil className="h-4 w-4" />
                   </Button>

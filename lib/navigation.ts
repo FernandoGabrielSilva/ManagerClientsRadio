@@ -1,7 +1,6 @@
 import {
   Bell,
   Bot,
-  CalendarDays,
   FileSpreadsheet,
   FileText,
   Inbox,
@@ -37,7 +36,6 @@ export const navGroups: NavGroup[] = [
     label: "Operação",
     items: [
       { href: "/reminders", label: "Lembretes", icon: Bell },
-      { href: "/calendar", label: "Calendário", icon: CalendarDays },
       { href: "/notifications", label: "Notificações", icon: Inbox },
       { href: "/trash", label: "Lixeira", icon: Trash2 },
     ],

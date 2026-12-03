@@ -9,7 +9,7 @@ import { isNavItemActive, navGroups } from "@/lib/navigation";
 export function Sidebar() {
   const pathname = usePathname();
   return (
-    <aside className="hidden md:flex w-64 flex-col border-r bg-sidebar text-sidebar-foreground">
+    <aside className="hidden md:flex w-64 flex-col border-r border-sidebar-border/80 bg-sidebar backdrop-blur-md text-sidebar-foreground">
       <div className="px-5 py-4 border-b border-sidebar-border">
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm">

@@ -13,7 +13,7 @@ import {
   Users as UsersIcon,
   Bot,
   Loader2,
-  LogOut,
+  Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
@@ -36,11 +36,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
 import { THEME_PRESETS } from "@/lib/color-utils";
-import { logoutAction } from "@/app/actions/auth";
 import { updateBotSettingsAction } from "@/app/actions/bot";
 
-import { applyThemeColor } from "@/lib/color-utils";
+import { applyThemeColor, idealForeground } from "@/lib/color-utils";
 import {
   updateProfileAction,
   changePasswordAction,
@@ -82,6 +82,7 @@ export function SettingsView({
     botName: string;
     botInstructions: string | null;
     botWidgetEnabled: boolean;
+    animationsEnabled: boolean;
   };
   users?: { id: string; name: string | null; email: string; role: string }[];
   notifications?: { id: string; title: string; message: string; read: boolean; createdAt: Date | string }[];
@@ -113,6 +114,7 @@ export function SettingsView({
   const [botName, setBotName] = useState(user.botName);
   const [botInstructions, setBotInstructions] = useState(user.botInstructions ?? "");
   const [botWidgetEnabled, setBotWidgetEnabled] = useState(user.botWidgetEnabled);
+  const [animationsEnabled, setAnimationsEnabled] = useState(user.animationsEnabled);
   const [busy, setBusy] = useState<string | null>(null);
 
   function errorMessage(error: unknown, fallback = "Erro inesperado.") {
@@ -172,12 +174,11 @@ export function SettingsView({
     }
   }
 
-  async function saveTheme() {
-    setBusy("theme");
+  async function saveTheme(nextColor = color, nextMode: "light" | "dark" | "system" = mode) {
     try {
-      const res = await updateThemeAction({ themeColor: color, themeMode: mode });
+      const res = await updateThemeAction({ themeColor: nextColor, themeMode: nextMode });
       if (res?.error) throw new Error(res.error);
-      const preset = THEME_PRESETS.find((p) => p.color === color);
+      const preset = THEME_PRESETS.find((p) => p.color === nextColor);
       document.documentElement.classList.forEach((c) => {
         if (c.startsWith("theme-")) document.documentElement.classList.remove(c);
       });
@@ -188,24 +189,21 @@ export function SettingsView({
             : "theme-" + preset.name.toLowerCase().replace(/[^a-z]/g, "");
         document.documentElement.classList.add(cls);
       } else {
-        applyThemeColor(color);
+        applyThemeColor(nextColor);
       }
-      if (mode === "system") {
+      if (nextMode === "system") {
         if (window.matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.classList.add("dark");
         else document.documentElement.classList.remove("dark");
-      } else if (mode === "dark") {
+      } else if (nextMode === "dark") {
         document.documentElement.classList.add("dark");
       } else {
         document.documentElement.classList.remove("dark");
       }
-      localStorage.setItem("themeColor", color);
-      localStorage.setItem("themeMode", mode);
+      localStorage.setItem("themeColor", nextColor);
+      localStorage.setItem("themeMode", nextMode);
       router.refresh();
-      toast.add({ title: "Tema salvo" });
     } catch (error) {
-      toast.add({ title: "Erro", description: errorMessage(error) });
-    } finally {
-      setBusy(null);
+      toast.add({ title: "Erro ao salvar tema", description: errorMessage(error) });
     }
   }
 
@@ -399,6 +397,20 @@ export function SettingsView({
     }
   }
 
+  async function saveAnimations() {
+    setBusy("animations");
+    try {
+      await updateNotificationPrefsAction({ animationsEnabled });
+      document.documentElement.dataset.animations = animationsEnabled ? "enabled" : "disabled";
+      toast.add({ title: animationsEnabled ? "Animações ativadas" : "Animações desativadas" });
+      router.refresh();
+    } catch (error) {
+      toast.add({ title: "Erro", description: errorMessage(error) });
+    } finally {
+      setBusy(null);
+    }
+  }
+
   const tabs = [
     { key: "profile", label: "Perfil", icon: User },
     { key: "password", label: "Senha", icon: Lock },
@@ -406,6 +418,7 @@ export function SettingsView({
     { key: "integrations", label: "Integrações", icon: Plug },
     { key: "notifications", label: "Preferências de notificação", icon: Bell },
     { key: "bot", label: "Raysse Bot", icon: Bot },
+    { key: "animations", label: "Animações", icon: Sparkles },
     { key: "tasks", label: "Processos em segundo plano", icon: Loader2 },
     ...(user.role === "admin"
       ? [{ key: "users", label: "Usuários", icon: UsersIcon }]
@@ -524,18 +537,6 @@ export function SettingsView({
                   </Button>
                 </div>
               </form>
-              <div className="border-t border-border pt-4 mt-6 max-w-xl">
-                <h3 className="text-sm font-medium">Sessão</h3>
-                <p className="text-xs text-muted-foreground">
-                  Encerre sua sessão neste dispositivo.
-                </p>
-                <form action={logoutAction} className="mt-3">
-                  <Button type="submit" variant="outline" className="gap-2">
-                    <LogOut className="h-4 w-4" aria-hidden="true" />
-                    Sair da conta
-                  </Button>
-                </form>
-              </div>
             </div>
           )}
 
@@ -587,53 +588,85 @@ export function SettingsView({
           )}
 
           {tab === "theme" && (
-            <div className="space-y-4">
-              <h2 className="text-lg font-semibold">Tema</h2>
-              <div className="space-y-6 max-w-xl">
+            <div className="space-y-6">
+              <div>
+                <h2 className="text-lg font-semibold">Tema</h2>
+                <p className="text-sm text-muted-foreground">Escolha a aparência do sistema. As alterações são aplicadas automaticamente.</p>
+              </div>
+
+              <div className="space-y-6 max-w-4xl">
                 <div>
-                  <Label id="theme-presets-label" className="mb-2 block">Presets</Label>
-                  <div className="flex flex-wrap gap-3" role="group" aria-labelledby="theme-presets-label">
-                    {THEME_PRESETS.map((p) => (
-                      <button
-                        key={p.name}
-                        type="button"
-                        aria-pressed={color === p.color}
-                        onClick={() => {
-                          setColor(p.color);
-                          applyThemeColor(p.color);
-                        }}
-                        className="flex flex-col items-center gap-1 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <span
-                          className="h-8 w-8 rounded-full border"
-                          style={{ background: p.color }}
-                          aria-hidden="true"
-                        />
-                        <span className="text-xs text-muted-foreground">
-                          {p.name}
-                        </span>
-                      </button>
-                    ))}
+                  <Label id="theme-presets-label" className="mb-3 block">Cores do tema</Label>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3" role="radiogroup" aria-labelledby="theme-presets-label">
+                    {THEME_PRESETS.map((p) => {
+                      const selected = color === p.color;
+                      const fg = idealForeground(p.color);
+                      const primary = p.color;
+                      const previewBg = `color-mix(in srgb, ${primary} 10%, #101214)`;
+                      const previewSidebar = `color-mix(in srgb, ${primary} 22%, #141820)`;
+                      const previewCard = `color-mix(in srgb, ${primary} 14%, #191d24)`;
+                      const previewBorder = `color-mix(in srgb, ${primary} 22%, rgba(255,255,255,0.08))`;
+                      return (
+                        <button
+                          key={p.name}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          aria-label={`Tema ${p.name}`}
+                          onClick={() => {
+                            setColor(p.color);
+                            document.documentElement.classList.forEach((c) => {
+                              if (c.startsWith("theme-")) document.documentElement.classList.remove(c);
+                            });
+                            applyThemeColor(p.color);
+                            void saveTheme(p.color, mode);
+                          }}
+                          className={cn(
+                            "group rounded-xl border text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                            selected ? "border-primary ring-2 ring-primary/30" : "border-border hover:border-primary/40"
+                          )}
+                        >
+                          <div className="p-2">
+                            <div className="rounded-lg border overflow-hidden" aria-hidden="true" style={{ background: previewBg, borderColor: previewBorder }}>
+                              <div className="flex h-24">
+                                <div className="w-8 border-r p-1.5 flex flex-col gap-1.5" style={{ background: previewSidebar, borderColor: previewBorder }}>
+                                  <div className="h-2 w-2 rounded-sm" style={{ background: primary }} />
+                                  <div className="h-1.5 w-full rounded-sm" style={{ background: primary, opacity: 0.95 }} />
+                                  <div className="h-1.5 w-full rounded-sm" style={{ background: `color-mix(in srgb, ${primary} 18%, rgba(255,255,255,0.12))` }} />
+                                  <div className="h-1.5 w-full rounded-sm" style={{ background: `color-mix(in srgb, ${primary} 18%, rgba(255,255,255,0.12))` }} />
+                                </div>
+                                <div className="flex-1 p-2 space-y-1.5">
+                                  <div className="flex items-center justify-between">
+                                    <div className="h-1.5 w-10 rounded-sm" style={{ background: `color-mix(in srgb, ${primary} 20%, rgba(255,255,255,0.22))` }} />
+                                    <div className="h-2.5 w-2.5 rounded-full" style={{ background: primary }} />
+                                  </div>
+                                  <div className="rounded-md border p-1.5 space-y-1" style={{ background: previewCard, borderColor: previewBorder }}>
+                                    <div className="h-1 w-14 rounded-sm" style={{ background: `color-mix(in srgb, ${primary} 16%, rgba(255,255,255,0.22))` }} />
+                                    <div className="h-1 w-10 rounded-sm" style={{ background: `color-mix(in srgb, ${primary} 12%, rgba(255,255,255,0.12))` }} />
+                                    <div className="flex gap-1 pt-0.5">
+                                      <div className="inline-flex h-3.5 items-center rounded px-1.5 text-[7px] font-semibold leading-none" style={{ background: primary, color: fg }}>
+                                        Ação
+                                      </div>
+                                      <div className="inline-flex h-3.5 items-center rounded px-1.5 text-[7px] font-medium leading-none border" style={{ borderColor: `color-mix(in srgb, ${primary} 55%, transparent)`, color: primary, background: `color-mix(in srgb, ${primary} 10%, transparent)` }}>
+                                        Sec.
+                                      </div>
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="px-3 pb-2.5 flex items-center justify-between gap-2">
+                            <span className="text-sm font-medium">{p.name}</span>
+                            {selected && <span className="text-[11px] text-primary font-medium">Ativo</span>}
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="theme-custom-color">Cor customizada</Label>
-                  <input
-                    id="theme-custom-color"
-                    type="color"
-                    value={color}
-                    onChange={(e) => {
-                      setColor(e.target.value);
-                      document.documentElement.classList.forEach((c) => {
-                        if (c.startsWith("theme-"))
-                          document.documentElement.classList.remove(c);
-                      });
-                      applyThemeColor(e.target.value);
-                    }}
-                    className="h-10 w-20 rounded border"
-                  />
-                </div>
-                <div className="space-y-2">
+
+                <div className="space-y-2 max-w-xs">
                   <Label htmlFor="theme-mode">Modo</Label>
                   <Select
                     value={mode}
@@ -642,11 +675,13 @@ export function SettingsView({
                       { value: "light", label: "Claro" },
                       { value: "dark", label: "Escuro" },
                     ]}
-                    onValueChange={(v: string | null) =>
-                      setMode(v === "system" ? "system" : v === "dark" ? "dark" : "light")
-                    }
+                    onValueChange={(v: string | null) => {
+                      const nextMode = v === "system" ? "system" : v === "dark" ? "dark" : "light";
+                      setMode(nextMode);
+                      void saveTheme(color, nextMode);
+                    }}
                   >
-                    <SelectTrigger id="theme-mode" className="w-40 bg-background border-input">
+                    <SelectTrigger id="theme-mode" className="w-full bg-background border-input">
                       <SelectValue placeholder="Claro" />
                     </SelectTrigger>
                     <SelectContent>
@@ -656,9 +691,6 @@ export function SettingsView({
                     </SelectContent>
                   </Select>
                 </div>
-                <Button onClick={saveTheme} disabled={busy === "theme"}>
-                  {busy === "theme" ? "Salvando..." : "Salvar tema"}
-                </Button>
               </div>
             </div>
           )}
@@ -884,6 +916,38 @@ export function SettingsView({
                   </Button>
                 </div>
               </form>
+            </div>
+          )}
+
+          {tab === "animations" && (
+            <div className="space-y-6">
+              <div>
+                <h2 className="text-lg font-semibold">Animações</h2>
+                <p className="text-sm text-muted-foreground">
+                  Controle as animações e transições da interface.
+                </p>
+              </div>
+              <div className="flex items-center justify-between gap-4 rounded-lg border border-border p-4 max-w-xl">
+                <div className="space-y-1">
+                  <Label htmlFor="animations-enabled">Ativar animações do site</Label>
+                  <p className="text-xs text-muted-foreground">
+                    Quando desativado, transições e animações são reduzidas ao mínimo em todo o sistema.
+                  </p>
+                </div>
+                <Switch
+                  id="animations-enabled"
+                  checked={animationsEnabled}
+                  onCheckedChange={setAnimationsEnabled}
+                />
+              </div>
+              <div className="rounded-lg border border-border bg-muted/40 p-3 text-sm text-muted-foreground max-w-xl">
+                Dica: mesmo com animações ativadas, seu sistema operacional pode reduzir movimento se a preferência “reduzir movimento” estiver ligada.
+              </div>
+              <div>
+                <Button type="button" onClick={saveAnimations} disabled={busy === "animations"}>
+                  {busy === "animations" ? "Salvando..." : "Salvar"}
+                </Button>
+              </div>
             </div>
           )}
 
