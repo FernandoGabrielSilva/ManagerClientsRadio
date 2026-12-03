@@ -113,6 +113,10 @@ export async function createChatCompletion(messages: ChatMessage[], config: AiCo
     if (error instanceof Error && error.name === "AbortError") {
       throw new AiRequestError("A IA demorou demais para responder. Tente novamente.");
     }
+    const code = error && typeof error === "object" && "code" in error ? String((error as { code?: unknown }).code) : "";
+    if (code === "ECONNRESET" || code === "ECONNREFUSED" || code === "ETIMEDOUT" || code === "ENOTFOUND" || code === "EAI_AGAIN") {
+      throw new AiRequestError("Não foi possível conectar ao provedor de IA. Verifique a conexão ou tente novamente.");
+    }
     throw new AiRequestError("Não foi possível falar com o provedor de IA agora.");
   } finally {
     clearTimeout(timeout);
