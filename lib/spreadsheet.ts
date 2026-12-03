@@ -1,6 +1,23 @@
 export type Matrix = unknown[][];
 export type SheetMatrices = Record<string, Matrix>;
 
+export const IMPORT_LIMITS = {
+  maxSheets: 20,
+  maxRowsPerSheet: 5000,
+  maxColsPerRow: 120,
+  maxCellChars: 5000,
+  maxClients: 2000,
+  maxContracts: 2000,
+  maxEvents: 2000,
+} as const;
+
+function clampCellText(value: unknown): unknown {
+  if (typeof value === "string" && value.length > IMPORT_LIMITS.maxCellChars) {
+    return value.slice(0, IMPORT_LIMITS.maxCellChars);
+  }
+  return value;
+}
+
 export const SHEET_LABELS = {
   dashboard: "DASHBOARD & LEMBRETES",
   prospection: "PROSPECÇÃO E VISITAS",
@@ -300,15 +317,15 @@ export function findHeaderRow(rows: Matrix, expected: string[]): number {
   return bestScore >= Math.min(3, expected.length) ? bestIndex : -1;
 }
 
-export function matrixToObjects(rows: Matrix, headerRow: number): Record<string, unknown>[] {
-  const headers = (rows[headerRow] ?? []).map((h) => toText(h) ?? "");
+export function matrixToObjects(rows: Matrix, headerRow: number, maxRows = IMPORT_LIMITS.maxRowsPerSheet): Record<string, unknown>[] {
+  const headers = (rows[headerRow] ?? []).slice(0, IMPORT_LIMITS.maxColsPerRow).map((h) => toText(h) ?? "");
   return rows
-    .slice(headerRow + 1)
+    .slice(headerRow + 1, headerRow + 1 + maxRows)
     .map((row) => {
       const obj: Record<string, unknown> = {};
-      const cells = Array.isArray(row) ? row : [];
+      const cells = Array.isArray(row) ? row.slice(0, IMPORT_LIMITS.maxColsPerRow) : [];
       headers.forEach((header, index) => {
-        if (header) obj[header] = cells[index] ?? null;
+        if (header) obj[header] = clampCellText(cells[index] ?? null);
       });
       return obj;
     })
@@ -328,15 +345,15 @@ function readTableUntilBlank(sheets: SheetMatrices, token: string, expected: str
   if (!matrix) return [];
   const headerRow = findHeaderRow(matrix, expected);
   if (headerRow < 0) return [];
-  const headers = (matrix[headerRow] ?? []).map((header) => toText(header) ?? "");
+  const headers = (matrix[headerRow] ?? []).slice(0, IMPORT_LIMITS.maxColsPerRow).map((header) => toText(header) ?? "");
   const rows: Record<string, unknown>[] = [];
-  for (let i = headerRow + 1; i < matrix.length; i++) {
-    const row = Array.isArray(matrix[i]) ? matrix[i] : [];
+  for (let i = headerRow + 1; i < matrix.length && rows.length < IMPORT_LIMITS.maxRowsPerSheet; i++) {
+    const row = Array.isArray(matrix[i]) ? matrix[i].slice(0, IMPORT_LIMITS.maxColsPerRow) : [];
     const firstValue = row[0];
     if (firstValue == null || String(firstValue).trim() === "") break;
     const record: Record<string, unknown> = {};
     headers.forEach((header, index) => {
-      if (header) record[header] = row[index] ?? null;
+      if (header) record[header] = clampCellText(row[index] ?? null);
     });
     if (Object.values(record).some((value) => value != null && String(value).trim() !== "")) rows.push(record);
   }
@@ -601,7 +618,7 @@ export function parseClients(sheets: SheetMatrices): ParsedClient[] {
     else byName.set(key, parsed);
   }
 
-  return Array.from(byName.values());
+  return Array.from(byName.values()).slice(0, IMPORT_LIMITS.maxClients);
 }
 
 function buildContractFromDashboard(row: Record<string, unknown>, today: Date): ParsedContract | null {
@@ -692,7 +709,7 @@ export function parseContracts(sheets: SheetMatrices): ParsedContract[] {
     });
   }
 
-  return contracts;
+  return contracts.slice(0, IMPORT_LIMITS.maxContracts);
 }
 
 function eventTypeFromLabel(label: string | null): ParsedEvent["type"] {
@@ -740,7 +757,7 @@ export function parseEvents(sheets: SheetMatrices): ParsedEvent[] {
     });
   }
 
-  return events;
+  return events.slice(0, IMPORT_LIMITS.maxEvents);
 }
 
 export function formatDateBR(value: Date | string | null | undefined): string {

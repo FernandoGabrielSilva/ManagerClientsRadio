@@ -87,29 +87,42 @@ export function ImportButton({ onImport }: { onImport: (rows: Record<string, unk
   async function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    const buf = await file.arrayBuffer();
-    const wb = XLSX.read(buf, { type: "array", cellDates: true });
-    const ws = wb.Sheets[wb.SheetNames[0]];
-    const raw = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null, raw: true });
-    let headerIndex = raw.findIndex((r: unknown) => Array.isArray(r) && r.some((c: unknown) => {
-      const v = String(c ?? "").toLowerCase();
-      return v.includes("cliente") || v === "nome" || v === "name" || v.includes("anunciante");
-    }));
-    if (headerIndex === -1) headerIndex = 0;
-    const headers = (raw[headerIndex] as unknown[]) || [];
-    const dataRows = raw.slice(headerIndex + 1);
-    const rows = dataRows
-      .map((r: unknown) => {
-        const obj: Record<string, unknown> = {};
-        const row = Array.isArray(r) ? r : [];
-        headers.forEach((h: unknown, i: number) => {
-          if (h != null && String(h).trim() !== "") obj[String(h).trim()] = row[i] ?? null;
-        });
-        return JSON.parse(JSON.stringify(obj)) as Record<string, unknown>;
-      })
-      .filter((r) => Object.values(r).some((v) => v != null && String(v).trim() !== ""));
-    await onImport(rows);
-    if (ref.current) ref.current.value = "";
+    try {
+      const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024;
+      const MAX_IMPORT_ROWS = 2000;
+      const MAX_IMPORT_COLS = 120;
+      if (file.size > MAX_IMPORT_FILE_BYTES) {
+        toast.add({ type: "error", title: "Arquivo muito grande", description: "Limite de 5 MB para importação." });
+        return;
+      }
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: "array", cellDates: true, dense: true });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      if (!ws) throw new Error("Planilha inválida");
+      const raw = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null, raw: true }) as unknown[];
+      let headerIndex = raw.findIndex((r: unknown) => Array.isArray(r) && r.some((c: unknown) => {
+        const v = String(c ?? "").toLowerCase();
+        return v.includes("cliente") || v === "nome" || v === "name" || v.includes("anunciante");
+      }));
+      if (headerIndex === -1) headerIndex = 0;
+      const headers = ((raw[headerIndex] as unknown[]) || []).slice(0, MAX_IMPORT_COLS);
+      const dataRows = raw.slice(headerIndex + 1, headerIndex + 1 + MAX_IMPORT_ROWS);
+      const rows = dataRows
+        .map((r: unknown) => {
+          const obj: Record<string, unknown> = {};
+          const row = Array.isArray(r) ? r.slice(0, MAX_IMPORT_COLS) : [];
+          headers.forEach((h: unknown, i: number) => {
+            if (h != null && String(h).trim() !== "") obj[String(h).trim()] = row[i] ?? null;
+          });
+          return JSON.parse(JSON.stringify(obj)) as Record<string, unknown>;
+        })
+        .filter((r) => Object.values(r).some((v) => v != null && String(v).trim() !== ""));
+      await onImport(rows);
+    } catch (error) {
+      toast.add({ type: "error", title: "Não foi possível importar", description: error instanceof Error ? error.message : "Erro inesperado." });
+    } finally {
+      if (ref.current) ref.current.value = "";
+    }
   }
   return (
     <>
@@ -165,17 +178,37 @@ export function WorkbookImportButton({
   async function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    const buf = await file.arrayBuffer();
-    const wb = XLSX.read(buf, { type: "array", cellDates: true });
-    const sheets: Record<string, unknown[][]> = {};
-    for (const name of wb.SheetNames) {
-      const ws = wb.Sheets[name];
-      if (!ws) continue;
-      const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null, raw: true }) as unknown[][];
-      sheets[name] = JSON.parse(JSON.stringify(rows)) as unknown[][];
+    try {
+      const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024;
+      const MAX_SHEETS = 20;
+      const MAX_ROWS = 5000;
+      const MAX_COLS = 120;
+      if (file.size > MAX_IMPORT_FILE_BYTES) {
+        toast.add({ type: "error", title: "Arquivo muito grande", description: "Limite de 5 MB para importação." });
+        return;
+      }
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: "array", cellDates: true, dense: true });
+      const sheets: Record<string, unknown[][]> = {};
+      let totalCells = 0;
+      for (const name of wb.SheetNames.slice(0, MAX_SHEETS)) {
+        const ws = wb.Sheets[name];
+        if (!ws) continue;
+        const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null, raw: true }) as unknown[][];
+        const limited = rows.slice(0, MAX_ROWS).map((r) => {
+          const row = Array.isArray(r) ? r.slice(0, MAX_COLS) : [];
+          totalCells += row.length;
+          return row;
+        });
+        if (totalCells > MAX_SHEETS * MAX_ROWS * 40) throw new Error("Planilha excede o limite de tamanho");
+        sheets[name.slice(0, 120)] = JSON.parse(JSON.stringify(limited)) as unknown[][];
+      }
+      await onImport(sheets);
+    } catch (error) {
+      toast.add({ type: "error", title: "Não foi possível importar", description: error instanceof Error ? error.message : "Erro inesperado." });
+    } finally {
+      if (ref.current) ref.current.value = "";
     }
-    await onImport(sheets);
-    if (ref.current) ref.current.value = "";
   }
 
   return (

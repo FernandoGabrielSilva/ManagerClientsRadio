@@ -12,11 +12,22 @@ export function ContractPdfUpload({ contractId }: { contractId: string }) {
   async function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
+    const MAX_PDF_BYTES = 10 * 1024 * 1024;
+    if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+      toast.add({ title: "Erro", description: "Selecione um arquivo PDF válido." });
+      if (ref.current) ref.current.value = "";
+      return;
+    }
+    if (file.size > MAX_PDF_BYTES) {
+      toast.add({ title: "Erro", description: "PDF excede o limite de 10 MB." });
+      if (ref.current) ref.current.value = "";
+      return;
+    }
     setLoading(true);
     try {
       const b64 = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result).split(",")[1]);
+        reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
         reader.onerror = () => reject(reader.error ?? new Error("Falha ao ler o arquivo."));
         reader.readAsDataURL(file);
       });
@@ -25,12 +36,12 @@ export function ContractPdfUpload({ contractId }: { contractId: string }) {
         toast.add({ title: "Erro", description: String(res.error) });
       } else {
         toast.add({ title: "PDF anexado" });
-        if (ref.current) ref.current.value = "";
       }
     } catch (error) {
       toast.add({ title: "Erro", description: error instanceof Error ? error.message : "Erro inesperado." });
     } finally {
       setLoading(false);
+      if (ref.current) ref.current.value = "";
     }
   }
 

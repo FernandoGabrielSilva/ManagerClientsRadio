@@ -101,11 +101,27 @@ export async function updateContractPdfAction(id: string, pdfBase64: string, pdf
   if (!session?.user?.id) throw new Error("Não autenticado");
   const userId = session.user.id as string;
   const role = (session.user as { role?: string }).role;
+  if (typeof id !== "string" || !id) return { error: "Contrato inválido" };
+  if (typeof pdfBase64 !== "string" || typeof pdfName !== "string") return { error: "Arquivo inválido" };
+
+  const MAX_PDF_BYTES = 10 * 1024 * 1024;
+  const cleanBase64 = pdfBase64.replace(/^data:application\/pdf;base64,/, "").trim();
+  if (!/^[A-Za-z0-9+/=\r\n]+$/.test(cleanBase64)) return { error: "Arquivo PDF inválido" };
+  const approxBytes = Math.floor((cleanBase64.length * 3) / 4);
+  if (approxBytes > MAX_PDF_BYTES * 1.1) return { error: "PDF excede o limite de 10 MB" };
+
+  const buf = Buffer.from(cleanBase64, "base64");
+  if (buf.length === 0 || buf.length > MAX_PDF_BYTES) return { error: "PDF excede o limite de 10 MB" };
+  if (buf.subarray(0, 5).toString("utf8") !== "%PDF-") return { error: "Arquivo não é um PDF válido" };
+
+  const safeName = pdfName.replace(/[\r\n\t]/g, " ").slice(0, 255).trim() || "contrato.pdf";
+  if (!safeName.toLowerCase().endsWith(".pdf")) return { error: "Extensão de arquivo inválida" };
+
   const where: Prisma.ContractWhereInput = { id };
   if (role !== "admin") where.vendorId = userId;
   const result = await prisma.contract.updateMany({
     where,
-    data: { pdfData: Buffer.from(pdfBase64, "base64"), pdfName },
+    data: { pdfData: buf, pdfName: safeName },
   });
   if (result.count === 0) return { error: "Contrato não encontrado" };
   revalidatePath("/contracts");

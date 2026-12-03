@@ -140,6 +140,11 @@ async function syncPendingGoogleEventsForUserInternal(userId: string) {
 }
 
 export async function syncPendingGoogleEventsForUserInBackground(userId: string) {
+  const session = await auth();
+  if (!session?.user?.id) throw new Error("Não autenticado");
+  const sessionUserId = session.user.id as string;
+  const role = (session.user as { role?: string }).role;
+  if (role !== "admin" && sessionUserId !== userId) throw new Error("Sem permissão");
   return syncPendingGoogleEventsForUserInternal(userId);
 }
 
@@ -231,7 +236,12 @@ export async function listEventsAction(start: string, end: string) {
 }
 
 export async function ensureClientContactEventsForUserInBackground(userId: string, role?: string, opts?: { revalidate?: boolean }) {
-  return ensureClientContactEventsForUserInternal(userId, role, opts);
+  const session = await auth();
+  if (!session?.user?.id) throw new Error("Não autenticado");
+  const sessionUserId = session.user.id as string;
+  const sessionRole = (session.user as { role?: string }).role;
+  if (sessionRole !== "admin" && sessionUserId !== userId) throw new Error("Sem permissão");
+  return ensureClientContactEventsForUserInternal(userId, sessionRole ?? role, opts);
 }
 
 export async function ensureClientContactEventsAction() {

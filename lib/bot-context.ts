@@ -46,10 +46,8 @@ export async function buildWorkspaceContext(userId: string, role: string) {
       take: 60,
       select: {
         name: true,
-        contactName: true,
-        phone: true,
-        offeredMediaType: true,
         commercialStatus: true,
+        offeredMediaType: true,
         videoFrequency: true,
         videoWeekday: true,
         videoMonthDay: true,
@@ -95,8 +93,6 @@ export async function buildWorkspaceContext(userId: string, role: string) {
   for (const c of clients) {
     const parts = [
       c.name,
-      c.contactName ? `contato: ${c.contactName}` : null,
-      c.phone ? `telefone: ${c.phone}` : null,
       c.commercialStatus ? `situação: ${c.commercialStatus}` : null,
       c.offeredMediaType ? `mídia: ${c.offeredMediaType}` : null,
       `vídeo ${videoLabel(c)}`,

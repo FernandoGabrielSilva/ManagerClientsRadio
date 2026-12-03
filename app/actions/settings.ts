@@ -19,10 +19,17 @@ export async function updateProfileAction(data: z.infer<typeof profileSchema>) {
   const parsed = profileSchema.safeParse(data);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Dados inválidos" };
   const d = parsed.data;
-  await prisma.user.update({
-    where: { id: userId },
-    data: { name: d.name, email: d.email, image: d.image ?? null },
-  });
+  try {
+    await prisma.user.update({
+      where: { id: userId },
+      data: { name: d.name, email: d.email, image: d.image ?? null },
+    });
+  } catch (e) {
+    if (e && typeof e === "object" && "code" in e && (e as { code?: string }).code === "P2002") {
+      return { error: "Este e-mail já está em uso" };
+    }
+    throw e;
+  }
   revalidatePath("/settings");
   return { success: true };
 }
@@ -56,15 +63,19 @@ export async function updateThemeAction(data: z.infer<typeof themeSchema>) {
   return { success: true };
 }
 
-export async function updateNotificationPrefsAction(prefs: {
-  notificationsEnabled?: boolean;
-  autoCreateEvents?: boolean;
-  defaultContactFrequency?: number;
-  googleCalendarId?: string | null;
-  animationsEnabled?: boolean;
-}) {
+const notificationPrefsSchema = z.object({
+  notificationsEnabled: z.boolean().optional(),
+  autoCreateEvents: z.boolean().optional(),
+  defaultContactFrequency: z.number().int().min(1).max(365).optional(),
+  googleCalendarId: z.string().max(255).nullable().optional(),
+  animationsEnabled: z.boolean().optional(),
+});
+
+export async function updateNotificationPrefsAction(prefs: z.input<typeof notificationPrefsSchema>) {
   const userId = await getUserId();
-  await prisma.user.update({ where: { id: userId }, data: prefs });
+  const parsed = notificationPrefsSchema.safeParse(prefs);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Dados inválidos" };
+  await prisma.user.update({ where: { id: userId }, data: parsed.data });
   revalidatePath("/settings");
   return { success: true };
 }
@@ -166,6 +177,8 @@ export async function updateUserRoleAction(userId: string, role: "admin" | "vend
   const session = await auth();
   const me = session?.user as { role?: string } | undefined;
   if (me?.role !== "admin") throw new Error("Sem permissão");
+  if (role !== "admin" && role !== "vendor") return { error: "Perfil inválido" };
+  if (typeof userId !== "string" || !userId) return { error: "Usuário inválido" };
   await prisma.user.update({ where: { id: userId }, data: { role } });
   revalidatePath("/settings");
   return { success: true };

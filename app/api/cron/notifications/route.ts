@@ -3,6 +3,12 @@ import { prisma } from "@/lib/db";
 import { isContactOverdue, isContractExpiringSoon, isMonthlyVideoDueToday, isVideoDueToday } from "@/lib/date-utils";
 import { startOfDay } from "date-fns";
 
+const MAX_USERS = 500;
+const MAX_CLIENTS_PER_USER = 2000;
+const MAX_CONTRACTS = 3000;
+const MAX_NOTIFICATIONS_CREATED = 2000;
+const MAX_RUNTIME_MS = 50_000;
+
 export async function GET(req: Request) {
   const secret = req.headers.get("authorization")?.replace("Bearer ", "");
   const cronSecret = process.env.CRON_SECRET;
@@ -10,14 +16,19 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const users = await prisma.user.findMany();
+  const startedAt = Date.now();
+  const timedOut = () => Date.now() - startedAt > MAX_RUNTIME_MS;
+  const users = await prisma.user.findMany({ take: MAX_USERS, orderBy: { createdAt: "asc" } });
   let created = 0;
+  let truncated = false;
   const today = startOfDay(new Date());
 
   for (const user of users) {
+    if (timedOut() || created >= MAX_NOTIFICATIONS_CREATED) { truncated = true; break; }
     if (!user.notificationsEnabled) continue;
-    const clients = await prisma.client.findMany({ where: { userId: user.id } });
+    const clients = await prisma.client.findMany({ where: { userId: user.id }, take: MAX_CLIENTS_PER_USER, orderBy: { createdAt: "asc" } });
     for (const c of clients) {
+      if (timedOut() || created >= MAX_NOTIFICATIONS_CREATED) { truncated = true; break; }
       const monthlyVideo = c.videoFrequency === "monthly";
       const videoDue = monthlyVideo
         ? isMonthlyVideoDueToday(c.lastVideoSentAt, new Date(), c.videoMonthDay)
@@ -102,34 +113,40 @@ export async function GET(req: Request) {
   }
 
   // contract expiry alerts (30/15/5 days)
-  const contracts = await prisma.contract.findMany({ include: { client: true } });
-  for (const ct of contracts) {
-    const days = Math.floor((new Date(ct.endDate).getTime() - Date.now()) / 86400000);
-    if (![30, 15, 5].includes(days)) continue;
-    const userId = ct.vendorId ?? (await prisma.client.findUnique({ where: { id: ct.clientId } }))?.userId;
-    if (!userId) continue;
-    const exists = await prisma.notification.findFirst({
-      where: { userId, clientId: ct.clientId, title: { contains: "Contrato" }, createdAt: { gte: today } },
-    });
-    if (exists) continue;
-    await prisma.notification.create({
-      data: {
-        userId,
-        clientId: ct.clientId,
-        type: "warning",
-        title: `Contrato de ${ct.client?.name} vence em ${days} dias`,
-        message: `Renove o contrato. Vencimento em ${ct.endDate.toISOString().slice(0, 10)}.`,
-        link: `/contracts/${ct.id}`,
-      },
-    });
-    created++;
+  if (!truncated && !timedOut() && created < MAX_NOTIFICATIONS_CREATED) {
+    const contracts = await prisma.contract.findMany({ include: { client: true }, take: MAX_CONTRACTS, orderBy: { endDate: "asc" } });
+    for (const ct of contracts) {
+      if (timedOut() || created >= MAX_NOTIFICATIONS_CREATED) { truncated = true; break; }
+      const days = Math.floor((new Date(ct.endDate).getTime() - Date.now()) / 86400000);
+      if (![30, 15, 5].includes(days)) continue;
+      const userId = ct.vendorId ?? ct.client?.userId;
+      if (!userId) continue;
+      const exists = await prisma.notification.findFirst({
+        where: { userId, clientId: ct.clientId, title: { contains: "Contrato" }, createdAt: { gte: today } },
+      });
+      if (exists) continue;
+      await prisma.notification.create({
+        data: {
+          userId,
+          clientId: ct.clientId,
+          type: "warning",
+          title: `Contrato de ${ct.client?.name} vence em ${days} dias`,
+          message: `Renove o contrato. Vencimento em ${ct.endDate.toISOString().slice(0, 10)}.`,
+          link: `/contracts/${ct.id}`,
+        },
+      });
+      created++;
+    }
   }
 
   // purge trash older than retention window
-  const trashDays = Number(process.env.TRASH_RETENTION_DAYS || 30);
-  const cutoff = new Date(Date.now() - trashDays * 86400000);
-  await prisma.client.deleteMany({ where: { deletedAt: { not: null, lt: cutoff } } });
-  await prisma.contract.deleteMany({ where: { deletedAt: { not: null, lt: cutoff } } });
+  if (!timedOut()) {
+    const rawTrashDays = Number(process.env.TRASH_RETENTION_DAYS || 30);
+    const trashDays = Number.isFinite(rawTrashDays) ? Math.min(3650, Math.max(1, Math.floor(rawTrashDays))) : 30;
+    const cutoff = new Date(Date.now() - trashDays * 86400000);
+    await prisma.client.deleteMany({ where: { deletedAt: { not: null, lt: cutoff } } });
+    await prisma.contract.deleteMany({ where: { deletedAt: { not: null, lt: cutoff } } });
+  }
 
-  return NextResponse.json({ ok: true, created });
+  return NextResponse.json({ ok: true, created, truncated });
 }

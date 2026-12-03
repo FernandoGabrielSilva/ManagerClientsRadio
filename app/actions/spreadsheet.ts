@@ -7,6 +7,7 @@ import { after } from "next/server";
 import { createBackgroundJob, markJobCompleted, markJobFailed, markJobProgress, markJobRunning } from "@/lib/background-jobs";
 import {
   type SheetMatrices,
+  IMPORT_LIMITS,
   normalizeName,
   parseClients,
   parseContracts,
@@ -229,9 +230,30 @@ async function runImportWorkbook(jobId: string, userId: string, sheets: SheetMat
   }
 }
 
+function validateWorkbookPayload(sheets: SheetMatrices) {
+  if (!sheets || typeof sheets !== "object" || Array.isArray(sheets)) throw new Error("Planilha inválida");
+  const entries = Object.entries(sheets);
+  if (entries.length === 0) throw new Error("Planilha vazia");
+  if (entries.length > IMPORT_LIMITS.maxSheets) throw new Error("Muitas abas na planilha");
+  let totalCells = 0;
+  for (const [name, matrix] of entries) {
+    if (typeof name !== "string" || name.length > 120) throw new Error("Nome de aba inválido");
+    if (!Array.isArray(matrix)) throw new Error("Aba inválida");
+    if (matrix.length > IMPORT_LIMITS.maxRowsPerSheet) throw new Error(`Aba "${name}" excede o limite de linhas`);
+    for (const row of matrix) {
+      if (!Array.isArray(row)) continue;
+      if (row.length > IMPORT_LIMITS.maxColsPerRow) throw new Error(`Aba "${name}" excede o limite de colunas`);
+      totalCells += row.length;
+      if (totalCells > IMPORT_LIMITS.maxSheets * IMPORT_LIMITS.maxRowsPerSheet * 40) {
+        throw new Error("Planilha excede o limite de tamanho");
+      }
+    }
+  }
+}
+
 export async function startImportWorkbookJobAction(sheets: SheetMatrices) {
   const user = await getUser();
-  if (!sheets || typeof sheets !== "object") throw new Error("Planilha inválida");
+  validateWorkbookPayload(sheets);
   const job = await createBackgroundJob(user.id, "import_workbook", "Importar planilha completa");
   after(() => runImportWorkbook(job.id, user.id, sheets));
   return { jobId: job.id };

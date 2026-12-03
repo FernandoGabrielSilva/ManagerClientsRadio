@@ -46,7 +46,9 @@ function setCell(ws: XLSX.WorkSheet, r: number, c: number, value: unknown, style
     cell.t = "n";
     cell.v = value;
   } else {
-    const text = value == null ? "" : String(value);
+    let text = value == null ? "" : String(value);
+    // Prevent spreadsheet formula injection on export.
+    if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
     cell.t = "s";
     cell.v = text;
   }
