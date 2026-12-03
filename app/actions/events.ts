@@ -339,6 +339,7 @@ async function ensureClientContactEventsForUserInternal(userId: string, role?: s
       nextActionDate: true,
       videoFrequency: true,
       videoWeekday: true,
+      videoMonthDay: true,
       needsAdChange: true,
       lastVideoSentAt: true,
       contracts: {
@@ -468,7 +469,7 @@ async function ensureClientContactEventsForUserInternal(userId: string, role?: s
     const windowEnd = new Date(todayUtc.getTime() + 7 * 86400000);
 
     if (videoFrequency === "monthly") {
-      const videoDate = nextMonthlyVideoDate(lastVideoSentAt, todayUtc);
+      const videoDate = nextMonthlyVideoDate(lastVideoSentAt, todayUtc, c.videoMonthDay);
       if (videoDate.getTime() < windowEnd.getTime() && lastVideoDay !== videoDate.getTime()) {
         const result = await upsertAutoEvent(userId, {
           clientId: c.id,

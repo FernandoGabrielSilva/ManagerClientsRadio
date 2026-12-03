@@ -334,6 +334,10 @@ export function ClientsTable({
         />
         <Select
           value={statusFilter}
+          items={[
+            { value: "all", label: "Todas situações" },
+            ...statuses.map((s) => ({ value: s, label: s })),
+          ]}
           onValueChange={(v) => {
             const value = v ?? "all";
             setStatusFilter(value);
@@ -355,6 +359,10 @@ export function ClientsTable({
         </Select>
         <Select
           value={vendorFilter}
+          items={[
+            { value: "all", label: "Todos responsáveis" },
+            ...vendors.map((v) => ({ value: v, label: v })),
+          ]}
           onValueChange={(v) => {
             const value = v ?? "all";
             setVendorFilter(value);
@@ -500,7 +508,11 @@ export function ClientsTable({
                   </div>
                 </TableCell>
                 <TableCell className="text-muted-foreground">
-                  {c.videoFrequency === "monthly" ? "Mensal" : weekdayLabel(c.videoWeekday)}
+                  {c.videoFrequency === "monthly"
+                    ? c.videoMonthDay
+                      ? `Mensal · dia ${c.videoMonthDay}`
+                      : "Mensal"
+                    : weekdayLabel(c.videoWeekday)}
                 </TableCell>
                 <TableCell className="text-muted-foreground tabular-nums">{formatDate(c.lastContactAt)}</TableCell>
                 <TableCell className="text-right tabular-nums" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>

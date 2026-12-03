@@ -135,6 +135,7 @@ model Client {
   offeredMediaType     String?
   videoFrequency       String          @default("weekly")
   videoWeekday         Int             @default(1)
+  videoMonthDay        Int?
   responsible          String?
   commercialStatus     String?
   contactType          String?

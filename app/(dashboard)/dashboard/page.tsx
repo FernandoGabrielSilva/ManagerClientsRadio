@@ -171,6 +171,7 @@ export default async function DashboardPage({
         c.nextActionDate?.getTime(),
         c.videoFrequency,
         c.videoWeekday,
+        c.videoMonthDay,
         c.lastVideoSentAt?.getTime(),
         c.needsAdChange,
       ].join(":"),

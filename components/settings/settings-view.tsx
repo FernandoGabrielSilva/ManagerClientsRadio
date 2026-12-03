@@ -12,6 +12,7 @@ import {
   Bell,
   Users as UsersIcon,
   Loader2,
+  LogOut,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
@@ -34,6 +35,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { THEME_PRESETS } from "@/lib/color-utils";
+import { logoutAction } from "@/app/actions/auth";
 
 import { applyThemeColor } from "@/lib/color-utils";
 import {
@@ -488,6 +490,18 @@ export function SettingsView({
                   </Button>
                 </div>
               </form>
+              <div className="border-t border-border pt-4 mt-6 max-w-xl">
+                <h3 className="text-sm font-medium">Sessão</h3>
+                <p className="text-xs text-muted-foreground">
+                  Encerre sua sessão neste dispositivo.
+                </p>
+                <form action={logoutAction} className="mt-3">
+                  <Button type="submit" variant="outline" className="gap-2">
+                    <LogOut className="h-4 w-4" aria-hidden="true" />
+                    Sair da conta
+                  </Button>
+                </form>
+              </div>
             </div>
           )}
 
@@ -589,6 +603,11 @@ export function SettingsView({
                   <Label htmlFor="theme-mode">Modo</Label>
                   <Select
                     value={mode}
+                    items={[
+                      { value: "system", label: "Sistema (automático)" },
+                      { value: "light", label: "Claro" },
+                      { value: "dark", label: "Escuro" },
+                    ]}
                     onValueChange={(v: string | null) =>
                       setMode(v === "system" ? "system" : v === "dark" ? "dark" : "light")
                     }
@@ -818,6 +837,10 @@ export function SettingsView({
                     <Select
                       value={u.role}
                       disabled={busy === `role-${u.id}`}
+                      items={[
+                        { value: "admin", label: "Admin" },
+                        { value: "vendor", label: "Responsável" },
+                      ]}
                       onValueChange={(v: string | null) =>
                         changeUserRole(u.id, v === "admin" ? "admin" : "vendor")
                       }

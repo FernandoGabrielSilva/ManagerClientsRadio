@@ -34,6 +34,7 @@ export async function createClientAction(data: z.infer<typeof clientSchema>) {
       offeredMediaType: d.offeredMediaType ?? null,
       videoFrequency: d.videoFrequency,
       videoWeekday: d.videoWeekday,
+      videoMonthDay: d.videoFrequency === "monthly" ? d.videoMonthDay ?? null : null,
       lastContactAt: d.lastContactAt ? new Date(d.lastContactAt) : null,
       nextContactAt: d.nextContactAt ? new Date(d.nextContactAt) : null,
       contactFrequencyDays: d.contactFrequencyDays,
@@ -84,6 +85,7 @@ export async function updateClientAction(id: string, data: z.infer<typeof client
       offeredMediaType: d.offeredMediaType ?? null,
       videoFrequency: d.videoFrequency,
       videoWeekday: d.videoWeekday,
+      videoMonthDay: d.videoFrequency === "monthly" ? d.videoMonthDay ?? null : null,
       lastContactAt: d.lastContactAt ? new Date(d.lastContactAt) : null,
       nextContactAt: d.nextContactAt ? new Date(d.nextContactAt) : null,
       contactFrequencyDays: d.contactFrequencyDays,
@@ -325,6 +327,7 @@ export async function getAllClientsForExportAction() {
     dateConference: c.dateConference?.toISOString() ?? null,
     videoFrequency: c.videoFrequency ?? "weekly",
     videoWeekday: c.videoWeekday,
+    videoMonthDay: c.videoMonthDay,
     contractStatus: c.contractStatus,
   }));
 }
@@ -335,6 +338,12 @@ function normImportNum(v: unknown) { const n = toNumberValue(v); return n == nul
 function normalizeVideoFrequency(v: unknown) {
   const value = String(v ?? "").trim().toLowerCase();
   return value === "monthly" || value === "mensal" ? "monthly" : "weekly";
+}
+function normalizeVideoMonthDay(v: unknown) {
+  const n = toNumberValue(v);
+  if (n == null) return null;
+  const day = Math.round(n);
+  return day >= 1 && day <= 31 ? day : null;
 }
 
 function clientImportKey(r: Record<string, unknown>) {
@@ -413,6 +422,7 @@ export async function importClientsAction(rows: Record<string, unknown>[]) {
         offeredMediaType: toNullableText(r.offeredMediaType ?? r["Tipo de Mídia Ofertada"] ?? null),
         videoFrequency: normalizeVideoFrequency(r.videoFrequency ?? r["Frequência Vídeo"]),
         videoWeekday: Math.max(0, Math.min(127, Number(r.videoWeekday ?? r["Dias Vídeo"] ?? 1) || 1)),
+        videoMonthDay: normalizeVideoMonthDay(r.videoMonthDay ?? r["Dia Vídeo Mensal"]),
         contactFrequencyDays: Math.max(1, Math.min(365, Number(r.contactFrequencyDays ?? r["Prazo Retorno (Dias)"] ?? 14) || 14)),
         contractStatus: toContractStatus(r.contractStatus),
         notes: toNullableText(r.notes ?? r["Histórico de Contatos / Detalhes do PI"] ?? r["Histórico / observações"] ?? r.Observações ?? null),

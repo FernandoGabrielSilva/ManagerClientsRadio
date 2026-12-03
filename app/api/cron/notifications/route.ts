@@ -20,7 +20,7 @@ export async function GET(req: Request) {
     for (const c of clients) {
       const monthlyVideo = c.videoFrequency === "monthly";
       const videoDue = monthlyVideo
-        ? isMonthlyVideoDueToday(c.lastVideoSentAt)
+        ? isMonthlyVideoDueToday(c.lastVideoSentAt, new Date(), c.videoMonthDay)
         : isVideoDueToday(c.videoWeekday);
       if (videoDue) {
         const exists = await prisma.notification.findFirst({

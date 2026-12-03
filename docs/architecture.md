@@ -40,7 +40,7 @@ Páginas principais: `/dashboard`, `/clients`, `/clients/new`, `/clients/[id]`, 
 
 ## Regras de negócio compartilhadas (`lib/`)
 
-- `date-utils.ts`: contato atrasado, vídeo semanal/mensal do dia, contrato a vencer, próxima data, formatação.
+- `date-utils.ts`: contato atrasado, vídeo semanal/mensal do dia (incluindo dia do mês escolhido), contrato a vencer, próxima data, formatação.
 - `spreadsheet.ts`: modelo de 6 abas, `OPTION_LISTS`, `SHEET_LABELS`, `diffDays`, `toDate`.
 - `export-excel.ts`, `export-workbook.ts`, `export-template.ts`: exportação XLSX/PDF.
 - `color-utils.ts`: presets de tema e `applyThemeColor` (hex → OKLCH).

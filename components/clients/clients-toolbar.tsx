@@ -56,6 +56,7 @@ export function ClientsToolbar({
     "Histórico de Contatos / Detalhes do PI",
     "Frequência Vídeo",
     "Dias Vídeo",
+    "Dia Vídeo Mensal",
   ];
 
   function nextReturn(c: ClientRow) {
@@ -132,6 +133,7 @@ export function ClientsToolbar({
           str(c.notes),
           monthly ? "Mensal" : "Semanal",
           monthly ? "" : weekdayLabel(Number(c.videoWeekday ?? 0)),
+          monthly ? str(c.videoMonthDay) : "",
         ];
         exportRows.push(row);
         const obj: Record<string, unknown> = {};

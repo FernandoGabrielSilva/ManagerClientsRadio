@@ -483,14 +483,29 @@ export function RemindersView({
           onChange={(e) => { setQuery(e.target.value); setPage(1); syncUrl({ q: e.target.value, page: 1 }); }}
           className="w-full sm:max-w-xs"
         />
-        <Select value={typeFilter} onValueChange={(v) => { setTypeFilter(v ?? "all"); setPage(1); syncUrl({ type: v ?? "all", page: 1 }); }}>
+        <Select
+          value={typeFilter}
+          items={[
+            { value: "all", label: "Todos os tipos" },
+            ...typesList.map((t) => ({ value: t, label: typeLabels[t] ?? t })),
+          ]}
+          onValueChange={(v) => { setTypeFilter(v ?? "all"); setPage(1); syncUrl({ type: v ?? "all", page: 1 }); }}
+        >
           <SelectTrigger aria-label="Filtrar por tipo" className="w-full sm:w-40"><SelectValue placeholder="Todos os tipos" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">Todos os tipos</SelectItem>
             {typesList.map((t) => <SelectItem key={t} value={t}>{typeLabels[t] ?? t}</SelectItem>)}
           </SelectContent>
         </Select>
-        <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v ?? "all"); setPage(1); syncUrl({ status: v ?? "all", page: 1 }); }}>
+        <Select
+          value={statusFilter}
+          items={[
+            { value: "all", label: "Todos os status" },
+            { value: "Pendente", label: "Pendente" },
+            { value: "Concluído", label: "Concluído" },
+          ]}
+          onValueChange={(v) => { setStatusFilter(v ?? "all"); setPage(1); syncUrl({ status: v ?? "all", page: 1 }); }}
+        >
           <SelectTrigger aria-label="Filtrar por status" className="w-full sm:w-40"><SelectValue placeholder="Todos os status" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">Todos os status</SelectItem>
@@ -694,6 +709,7 @@ export function RemindersView({
               <Label htmlFor="reminder-type">Tipo</Label>
               <Select
                 value={watch("type")}
+                items={types.map((t) => ({ value: t, label: typeLabels[t] ?? t }))}
                 onValueChange={(v) => setValue("type", v as ReminderValues["type"])}
               >
                 <SelectTrigger id="reminder-type"><SelectValue placeholder="Selecione" /></SelectTrigger>
@@ -706,6 +722,7 @@ export function RemindersView({
               <Label htmlFor="reminder-clientId">Cliente</Label>
               <Select
                 value={watch("clientId") ?? ""}
+                items={clientList.map((c) => ({ value: c.id, label: c.name }))}
                 onValueChange={(v) => setValue("clientId", v ?? "")}
               >
                 <SelectTrigger id="reminder-clientId"><SelectValue placeholder="Selecione" /></SelectTrigger>

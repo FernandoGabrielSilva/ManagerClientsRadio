@@ -79,7 +79,11 @@ export function ContractForm({ clients: initialClients, contract, onSuccess, onC
         </div>
         <div className="space-y-2">
           <Label htmlFor="clientId">Cliente / Anunciante *</Label>
-          <Select value={watch("clientId") ?? ""} onValueChange={(v: string | null) => setValue("clientId", v ?? "")}>
+          <Select
+            value={watch("clientId") ?? ""}
+            items={clients.map((c) => ({ value: c.id, label: c.name }))}
+            onValueChange={(v: string | null) => setValue("clientId", v ?? "")}
+          >
             <SelectTrigger id="clientId" aria-invalid={!!errors.clientId} aria-describedby={errors.clientId ? "clientId-error" : undefined}>
               <SelectValue placeholder="Selecione" />
             </SelectTrigger>

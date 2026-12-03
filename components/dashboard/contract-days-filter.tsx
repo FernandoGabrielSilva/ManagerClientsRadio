@@ -24,6 +24,7 @@ export function ContractDaysFilter({
       <span className="text-sm text-muted-foreground">Dias para vencer</span>
       <Select
         value={String(days)}
+        items={options.map((option) => ({ value: String(option), label: String(option) }))}
         onValueChange={(value) => {
           const params = new URLSearchParams(window.location.search);
           params.set("dias", value ?? String(days));

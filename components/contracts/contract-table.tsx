@@ -316,7 +316,14 @@ export function ContractTable({
           onChange={(e) => { setQuery(e.target.value); setPage(1); syncUrl({ q: e.target.value, page: 1 }); }}
           className="w-full sm:max-w-xs"
         />
-        <Select value={typeFilter} onValueChange={(v) => { setTypeFilter(v ?? "all"); setPage(1); syncUrl({ type: v ?? "all", page: 1 }); }}>
+        <Select
+          value={typeFilter}
+          items={[
+            { value: "all", label: "Todos tipos" },
+            ...types.map((t) => ({ value: t, label: t })),
+          ]}
+          onValueChange={(v) => { setTypeFilter(v ?? "all"); setPage(1); syncUrl({ type: v ?? "all", page: 1 }); }}
+        >
           <SelectTrigger className="w-full sm:w-40" aria-label="Filtrar por tipo de mídia">
             <SelectValue placeholder="Todos tipos" />
           </SelectTrigger>
@@ -325,7 +332,14 @@ export function ContractTable({
             {types.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
           </SelectContent>
         </Select>
-        <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v ?? "all"); setPage(1); syncUrl({ status: v ?? "all", page: 1 }); }}>
+        <Select
+          value={statusFilter}
+          items={[
+            { value: "all", label: "Todos status" },
+            ...STATUS_LABELS.map((status) => ({ value: status, label: status })),
+          ]}
+          onValueChange={(v) => { setStatusFilter(v ?? "all"); setPage(1); syncUrl({ status: v ?? "all", page: 1 }); }}
+        >
           <SelectTrigger className="w-full sm:w-44" aria-label="Filtrar por status">
             <SelectValue placeholder="Todos status" />
           </SelectTrigger>

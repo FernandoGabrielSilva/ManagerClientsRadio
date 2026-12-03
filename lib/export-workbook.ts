@@ -35,6 +35,7 @@ type ClientLike = {
   offeredMediaType?: string | null;
   videoFrequency?: string | null;
   videoWeekday?: number | null;
+  videoMonthDay?: number | null;
   lastContactAt?: string | null;
   nextAction?: string | null;
   contactFrequencyDays?: number | null;
@@ -208,6 +209,7 @@ export function buildWorkbookSheets(data: WorkbookData): StyledSheetSpec[] {
     client.notes ?? "",
     clientVideoFrequency(client) === "monthly" ? "Mensal" : "Semanal",
     clientVideoFrequency(client) === "monthly" ? "" : weekdayLabel(client.videoWeekday ?? 1),
+    clientVideoFrequency(client) === "monthly" ? client.videoMonthDay ?? "" : "",
   ]);
 
   const contractRows = data.contracts.map((contract) => {

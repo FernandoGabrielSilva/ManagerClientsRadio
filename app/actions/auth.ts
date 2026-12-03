@@ -3,7 +3,7 @@
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/db";
 import { registerSchema } from "@/lib/validators";
-import { signIn } from "@/auth";
+import { signIn, signOut } from "@/auth";
 
 export async function registerAction(formData: FormData) {
   const parsed = registerSchema.safeParse({
@@ -30,4 +30,8 @@ export async function registerAction(formData: FormData) {
     data: { name, email, passwordHash },
   });
   await signIn("credentials", { email, password, redirectTo: "/dashboard" });
+}
+
+export async function logoutAction() {
+  await signOut({ redirectTo: "/login" });
 }

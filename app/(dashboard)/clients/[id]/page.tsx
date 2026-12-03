@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { markContactedAction, markVideoSentAction, toggleAdChangeAction } from "@/app/actions/clients";
-import { formatDate, resolveNextContact, isNextContactOverdue } from "@/lib/date-utils";
+import { formatDate, resolveNextContact, isNextContactOverdue, weekdayLabel } from "@/lib/date-utils";
 import { Breadcrumb } from "@/components/layout/breadcrumb";
 import { buildQueryString, parseListQuery } from "@/lib/list-query";
 
@@ -82,6 +82,7 @@ export default async function ClientDetailPage({
             <div><div className="text-xs text-muted-foreground">Data próxima ação</div><div className="font-medium">{formatDate(client.nextActionDate)}</div></div>
             <div><div className="text-xs text-muted-foreground">Próximo contato</div><div className="font-medium">{formatDate(nextContact)} {nextContact && isNextContactOverdue(client) && <Badge variant="destructive" className="ml-2">Atrasado</Badge>}</div></div>
             <div><div className="text-xs text-muted-foreground">Último vídeo</div><div className="font-medium">{formatDate(client.lastVideoSentAt)}</div></div>
+            <div><div className="text-xs text-muted-foreground">Frequência do vídeo</div><div className="font-medium">{client.videoFrequency === "monthly" ? `Mensal${client.videoMonthDay ? ` (dia ${client.videoMonthDay})` : ""}` : `Semanal (${weekdayLabel(client.videoWeekday)})`}</div></div>
           </div>
         </CardContent>
       </Card>

@@ -219,7 +219,16 @@ export function TrashView({
           onChange={(e) => { setQuery(e.target.value); setPage(1); syncUrl({ q: e.target.value, page: 1 }); }}
           className="w-full sm:max-w-xs"
         />
-        <Select value={typeFilter} onValueChange={(v) => { setTypeFilter(v ?? "all"); setPage(1); syncUrl({ type: v ?? "all", page: 1 }); }}>
+        <Select
+          value={typeFilter}
+          items={[
+            { value: "all", label: "Todos" },
+            { value: "client", label: "Clientes" },
+            { value: "contract", label: "Contratos" },
+            { value: "reminder", label: "Lembretes" },
+          ]}
+          onValueChange={(v) => { setTypeFilter(v ?? "all"); setPage(1); syncUrl({ type: v ?? "all", page: 1 }); }}
+        >
           <SelectTrigger className="w-full sm:w-40" aria-label="Filtrar por tipo">
             <SelectValue placeholder="Todos" />
           </SelectTrigger>

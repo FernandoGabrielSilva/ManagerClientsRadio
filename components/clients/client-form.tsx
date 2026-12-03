@@ -74,6 +74,7 @@ export function ClientForm({ client, onSuccess, onCancel }: { client?: Client; v
           offeredMediaType: client.offeredMediaType,
           videoFrequency: client.videoFrequency === "monthly" ? "monthly" : "weekly",
           videoWeekday: client.videoWeekday ?? 0,
+          videoMonthDay: client.videoMonthDay ?? (client.videoFrequency === "monthly" ? (client.lastVideoSentAt ? new Date(client.lastVideoSentAt).getUTCDate() : new Date().getUTCDate()) : null),
           lastContactAt: client.lastContactAt ? new Date(client.lastContactAt).toISOString().slice(0, 10) : null,
           nextContactAt: client.nextContactAt
             ? new Date(client.nextContactAt).toISOString().slice(0, 10)
@@ -101,6 +102,7 @@ export function ClientForm({ client, onSuccess, onCancel }: { client?: Client; v
           name: "",
           videoFrequency: "weekly",
           videoWeekday: 0,
+          videoMonthDay: null,
           nextContactAt: null,
           contactFrequencyDays: 14,
           contractStatus: "active",
@@ -117,6 +119,7 @@ export function ClientForm({ client, onSuccess, onCancel }: { client?: Client; v
 
   const videoFrequency = watch("videoFrequency") ?? "weekly";
   const videoWeekday = watch("videoWeekday") ?? 0;
+  const videoMonthDay = watch("videoMonthDay") ?? null;
 
   async function onSubmit(values: Values) {
     const res = client
@@ -186,7 +189,11 @@ export function ClientForm({ client, onSuccess, onCancel }: { client?: Client; v
           </div>
           <div className="space-y-2">
             <Label htmlFor="commercialStatus">Situação comercial</Label>
-            <Select value={watch("commercialStatus") ?? ""} onValueChange={(v: string | null) => setValue("commercialStatus", v)}>
+            <Select
+              value={watch("commercialStatus") ?? ""}
+              items={OPTION_LISTS.commercialStatuses.map((item) => ({ value: item, label: item }))}
+              onValueChange={(v: string | null) => setValue("commercialStatus", v)}
+            >
               <SelectTrigger id="commercialStatus"><SelectValue placeholder="Selecione" /></SelectTrigger>
               <SelectContent>
                 {OPTION_LISTS.commercialStatuses.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}
@@ -236,7 +243,11 @@ export function ClientForm({ client, onSuccess, onCancel }: { client?: Client; v
           </div>
           <div className="space-y-2">
             <Label htmlFor="contactType" className="flex items-center gap-1.5"><MessageSquare className="h-3.5 w-3.5" /> Tipo de contato</Label>
-            <Select value={watch("contactType") ?? ""} onValueChange={(v: string | null) => setValue("contactType", v)}>
+            <Select
+              value={watch("contactType") ?? ""}
+              items={OPTION_LISTS.contactTypes.map((item) => ({ value: item, label: item }))}
+              onValueChange={(v: string | null) => setValue("contactType", v)}
+            >
               <SelectTrigger id="contactType"><SelectValue placeholder="Selecione" /></SelectTrigger>
               <SelectContent>
                 {OPTION_LISTS.contactTypes.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}
@@ -247,7 +258,17 @@ export function ClientForm({ client, onSuccess, onCancel }: { client?: Client; v
             <Label htmlFor="videoFrequency">Frequência do vídeo</Label>
             <Select
               value={videoFrequency}
-              onValueChange={(v: string | null) => setValue("videoFrequency", v === "monthly" ? "monthly" : "weekly")}
+              items={[
+                { value: "weekly", label: "Semanal" },
+                { value: "monthly", label: "Mensal" },
+              ]}
+              onValueChange={(v: string | null) => {
+                const next = v === "monthly" ? "monthly" : "weekly";
+                setValue("videoFrequency", next);
+                if (next === "monthly" && videoMonthDay == null) {
+                  setValue("videoMonthDay", new Date().getUTCDate());
+                }
+              }}
             >
               <SelectTrigger id="videoFrequency">
                 <SelectValue>
@@ -292,6 +313,30 @@ export function ClientForm({ client, onSuccess, onCancel }: { client?: Client; v
               </Popover>
             </div>
           )}
+          {videoFrequency === "monthly" && (
+            <div className="space-y-2">
+              <Label htmlFor="videoMonthDay">Dia do vídeo mensal</Label>
+              <Select
+                value={videoMonthDay != null ? String(videoMonthDay) : ""}
+                items={Array.from({ length: 31 }, (_, i) => i + 1).map((day) => ({ value: String(day), label: String(day) }))}
+                onValueChange={(v: string | null) => setValue("videoMonthDay", v ? Number(v) : null)}
+              >
+                <SelectTrigger id="videoMonthDay" aria-invalid={!!errors.videoMonthDay} aria-describedby={errors.videoMonthDay ? "videoMonthDay-error" : "videoMonthDay-help"}>
+                  <SelectValue placeholder="Escolha o dia" />
+                </SelectTrigger>
+                <SelectContent>
+                  {Array.from({ length: 31 }, (_, i) => i + 1).map((day) => (
+                    <SelectItem key={day} value={String(day)}>{day}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {errors.videoMonthDay ? (
+                <p id="videoMonthDay-error" role="alert" className="text-sm text-destructive">{errors.videoMonthDay.message}</p>
+              ) : (
+                <p id="videoMonthDay-help" className="text-xs text-muted-foreground">O vídeo será agendado neste dia de cada mês (ou no último dia, quando o mês for mais curto).</p>
+              )}
+            </div>
+          )}
         </div>
         <div className="space-y-2 pt-2">
           <Label htmlFor="nextContactAt" className="flex items-center gap-1.5"><Calendar className="h-3.5 w-3.5" /> Data do próximo contato</Label>
@@ -306,7 +351,11 @@ export function ClientForm({ client, onSuccess, onCancel }: { client?: Client; v
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="nextAction" className="flex items-center gap-1.5"><Tag className="h-3.5 w-3.5" /> Próxima ação</Label>
-            <Select value={watch("nextAction") ?? ""} onValueChange={(v: string | null) => setValue("nextAction", v)}>
+            <Select
+              value={watch("nextAction") ?? ""}
+              items={OPTION_LISTS.nextActions.map((item) => ({ value: item, label: item }))}
+              onValueChange={(v: string | null) => setValue("nextAction", v)}
+            >
               <SelectTrigger id="nextAction"><SelectValue placeholder="Selecione" /></SelectTrigger>
               <SelectContent>
                 {OPTION_LISTS.nextActions.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}

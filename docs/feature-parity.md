@@ -32,8 +32,8 @@ Documento de referência para garantir que módulos com funcionalidades semelhan
 - Exportar Excel/PDF; importar planilha completa (clientes/contratos/agenda a partir do dashboard).
 - Criar (página e dialog), editar (dialog).
 - Detalhe: avatar, dados, ações de contato/vídeo/anúncio, histórico de contato.
-- Formulário completo com seções e máscaras; frequência do vídeo (`Semanal`/`Mensal`) com dias da semana condicionais.
-- Lista exibe `Mensal` ou os dias semanais na coluna `Vídeo`; planilha exporta/importa `Frequência Vídeo` e `Dias Vídeo`.
+- Formulário completo com seções e máscaras; frequência do vídeo (`Semanal`/`Mensal`), com dias da semana quando semanal e dia do mês (1–31) quando mensal.
+- Lista exibe `Mensal · dia X` ou os dias semanais na coluna `Vídeo`; planilha exporta/importa `Frequência Vídeo`, `Dias Vídeo` e `Dia Vídeo Mensal`.
 
 ### Contratos (`/contracts`, `/contracts/[id]`)
 - Lista com busca, filtros, sort, paginação, seleção em massa; estado persistido na URL.
@@ -69,7 +69,7 @@ Documento de referência para garantir que módulos com funcionalidades semelhan
 ### Configurações (`/settings`)
 - Abas: Perfil, Senha, Tema, Integrações, Preferências de notificação, Processos em segundo plano, Usuários (admin).
 - Deep-link por `?tab=` com whitelist e `router.replace({ scroll: false })`; retorno do Google para `?tab=integrations`.
-- Perfil, senha, tema (presets/cor/modo), Google Calendar, preferências, jobs, papéis. `autoCreateEvents`/`googleCalendarId` pertencem somente a Integrações.
+- Perfil, senha, tema (presets/cor/modo), Google Calendar, preferências, jobs, papéis. `autoCreateEvents`/`googleCalendarId` pertencem somente a Integrações. A aba Perfil inclui o botão `Sair da conta` (logout via server action).
 - Abas controladas por estado (não usa `Tabs`), com `<nav aria-label>`, `role="tablist"`, `aria-selected`, `aria-controls` e navegação por setas/Home/End.
 
 ### Notificações (`/notifications`)

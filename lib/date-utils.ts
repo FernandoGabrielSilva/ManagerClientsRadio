@@ -73,22 +73,41 @@ export function isVideoDueToday(weekday: number, now = new Date()): boolean {
   return (weekday & (1 << getDay(now))) !== 0;
 }
 
-export function nextMonthlyVideoDate(lastVideoSentAt: Date | null, now = new Date()): Date {
+export function nextMonthlyVideoDate(
+  lastVideoSentAt: Date | null,
+  now = new Date(),
+  monthDay?: number | null,
+): Date {
   const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  if (!lastVideoSentAt) return today;
+  const targetDay = monthDay != null && monthDay >= 1 && monthDay <= 31 ? monthDay : null;
+
+  if (!lastVideoSentAt) {
+    if (!targetDay) return today;
+    const daysInThisMonth = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 0)).getUTCDate();
+    const dueThisMonth = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), Math.min(targetDay, daysInThisMonth)));
+    if (dueThisMonth >= today) return dueThisMonth;
+    const nextMonth = today.getUTCMonth() === 11 ? 0 : today.getUTCMonth() + 1;
+    const nextYear = today.getUTCMonth() === 11 ? today.getUTCFullYear() + 1 : today.getUTCFullYear();
+    const daysInNextMonth = new Date(Date.UTC(nextYear, nextMonth + 1, 0)).getUTCDate();
+    return new Date(Date.UTC(nextYear, nextMonth, Math.min(targetDay, daysInNextMonth)));
+  }
 
   const last = new Date(lastVideoSentAt);
   const year = last.getUTCFullYear() + (last.getUTCMonth() === 11 ? 1 : 0);
   const month = last.getUTCMonth() === 11 ? 0 : last.getUTCMonth() + 1;
   const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-  const day = Math.min(last.getUTCDate(), daysInMonth);
+  const day = Math.min(targetDay ?? last.getUTCDate(), daysInMonth);
   const due = new Date(Date.UTC(year, month, day));
   return due > today ? due : today;
 }
 
-export function isMonthlyVideoDueToday(lastVideoSentAt: Date | null, now = new Date()): boolean {
+export function isMonthlyVideoDueToday(
+  lastVideoSentAt: Date | null,
+  now = new Date(),
+  monthDay?: number | null,
+): boolean {
   const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  return nextMonthlyVideoDate(lastVideoSentAt, now).getTime() === today.getTime();
+  return nextMonthlyVideoDate(lastVideoSentAt, now, monthDay).getTime() === today.getTime();
 }
 
 export function isVideoDueForFrequency(
@@ -96,8 +115,9 @@ export function isVideoDueForFrequency(
   weekday: number,
   lastVideoSentAt: Date | null,
   now = new Date(),
+  monthDay?: number | null,
 ): boolean {
-  if (frequency === "monthly") return isMonthlyVideoDueToday(lastVideoSentAt, now);
+  if (frequency === "monthly") return isMonthlyVideoDueToday(lastVideoSentAt, now, monthDay);
   return isVideoDueToday(weekday, now);
 }
 

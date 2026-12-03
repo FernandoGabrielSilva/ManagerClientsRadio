@@ -183,6 +183,12 @@ function normalizeVideoFrequency(v: unknown) {
   const value = String(v ?? "").trim().toLowerCase();
   return value === "monthly" || value === "mensal" ? "monthly" : "weekly";
 }
+function normalizeVideoMonthDay(v: unknown): number | null {
+  const n = toNumberValue(v);
+  if (n == null) return null;
+  const day = Math.round(n);
+  return day >= 1 && day <= 31 ? day : null;
+}
 function clientImportKey(r: Record<string, unknown>) {
   const contractStatus = (["active","paused","ended","negotiation"].includes(String(r.contractStatus)) ? String(r.contractStatus) : "active");
   return [normImportText(r.name ?? r["Cliente / anunciante"] ?? r.Nome ?? "Sem nome"), normImportText(r.responsible ?? r["Responsável"]), normImportText(r.contactName ?? r["Contato / decisor"] ?? r.Contato), normImportText(r.phone ?? r.WhatsApp ?? r.Telefone), normImportText(r.email ?? r.Email), normImportText(r.commercialStatus ?? r["Situação comercial"]), normImportNum(r.contractValue ?? r["Valor proposto (R$)"]), normImportDate(r.lastContactAt ?? r["Último contato"]), normImportText(r.contactType ?? r["Tipo de contato"]), normImportText(r.nextAction ?? r["Próxima ação"]), normImportDate(r.nextActionDate ?? r["Data próxima ação"]), normImportText(r.notes ?? r["Histórico / observações"] ?? r.Observações), normImportDate(r.dateConference ?? r["Conferência de datas"]), normalizeVideoFrequency(r.videoFrequency ?? r["Frequência Vídeo"]), String(Math.max(0, Math.min(127, Number(r.videoWeekday ?? r["Dias Vídeo"] ?? 1) || 1))), String(Math.max(1, Math.min(365, Number(r.contactFrequencyDays ?? 14) || 14))), contractStatus].join("|");
@@ -226,6 +232,7 @@ async function runImportClients(jobId: string, userId: string, role: string | un
           contractValue: toNumberValue(r.contractValue ?? r["Valor proposto (R$)"]) ?? existingByName.contractValue,
           lastContactAt: toDateValue(r.lastContactAt ?? r["Último contato"]) ?? existingByName.lastContactAt,
           videoFrequency: normalizeVideoFrequency(r.videoFrequency ?? r["Frequência Vídeo"] ?? existingByName.videoFrequency),
+          videoMonthDay: normalizeVideoMonthDay(r.videoMonthDay ?? r["Dia Vídeo Mensal"] ?? existingByName.videoMonthDay),
         }});
         seen.add(key); count++;
         await markJobProgress(jobId, i + 1, safeRows.length, `Atualizando ${i + 1}/${safeRows.length}`);
@@ -238,6 +245,7 @@ async function runImportClients(jobId: string, userId: string, role: string | un
         contactName: toNullableText(r.contactName ?? r["Contato / decisor"] ?? r.Contato ?? null),
         videoFrequency: normalizeVideoFrequency(r.videoFrequency ?? r["Frequência Vídeo"]),
         videoWeekday: Math.max(0, Math.min(127, Number(r.videoWeekday ?? r["Dias Vídeo"] ?? 1) || 1)),
+        videoMonthDay: normalizeVideoMonthDay(r.videoMonthDay ?? r["Dia Vídeo Mensal"]),
         contactFrequencyDays: Math.max(1, Math.min(365, Number(r.contactFrequencyDays ?? 14) || 14)),
         contractStatus: toContractStatus(r.contractStatus),
         notes: toNullableText(r.notes ?? r["Histórico / observações"] ?? r.Observações ?? null),

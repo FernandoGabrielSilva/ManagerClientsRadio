@@ -52,6 +52,7 @@ export const CLIENT_HEADERS = [
   "Histórico de Contatos / Detalhes do PI",
   "Frequência Vídeo",
   "Dias Vídeo",
+  "Dia Vídeo Mensal",
 ];
 
 export const PROSPECTION_HEADERS = [
@@ -368,6 +369,7 @@ export type ParsedClient = {
   offeredMediaType: string | null;
   videoFrequency: "weekly" | "monthly";
   videoWeekday: number;
+  videoMonthDay: number | null;
   lastContactAt: Date | null;
   nextAction: string | null;
   contactFrequencyDays: number;
@@ -427,6 +429,12 @@ export function videoWeekdayFromValue(value: unknown): number {
   return Math.max(0, Math.min(127, toInt(value) ?? 1));
 }
 
+export function videoMonthDayFromValue(value: unknown): number | null {
+  const day = toInt(value);
+  if (day == null) return null;
+  return day >= 1 && day <= 31 ? day : null;
+}
+
 function joinNotes(...values: (string | null)[]): string | null {
   const parts = values.filter((v): v is string => Boolean(v && v.trim()));
   if (parts.length === 0) return null;
@@ -459,6 +467,7 @@ function buildClientFromCadastro(row: Record<string, unknown>): ParsedClient | n
     offeredMediaType: null,
     videoFrequency: videoFrequencyFromValue(cell(row, "Frequência Vídeo")),
     videoWeekday: videoWeekdayFromValue(cell(row, "Dias Vídeo")),
+    videoMonthDay: videoMonthDayFromValue(cell(row, "Dia Vídeo Mensal")),
     lastContactAt: toDate(cell(row, "Data Último Contato")),
     nextAction: toText(cell(row, "Próxima Ação")),
     contactFrequencyDays: toInt(cell(row, "Prazo Retorno (Dias)")) ?? 14,
@@ -489,6 +498,7 @@ function buildClientFromProspection(row: Record<string, unknown>): ParsedClient 
     offeredMediaType: toText(cell(row, "Tipo de Mídia Ofertada")),
     videoFrequency: videoFrequencyFromValue(cell(row, "Frequência Vídeo")),
     videoWeekday: videoWeekdayFromValue(cell(row, "Dias Vídeo")),
+    videoMonthDay: videoMonthDayFromValue(cell(row, "Dia Vídeo Mensal")),
     lastContactAt: toDate(cell(row, "Último Contato", "Data Último Contato")),
     nextAction: toText(cell(row, "Próxima Ação")),
     contactFrequencyDays: toInt(cell(row, "Prazo Retorno (Dias)")) ?? 14,
@@ -511,6 +521,7 @@ function mergeClients(cadastro: ParsedClient, prospection: ParsedClient | undefi
     offeredMediaType: cadastro.offeredMediaType ?? prospection.offeredMediaType,
     videoFrequency: cadastro.videoFrequency,
     videoWeekday: cadastro.videoWeekday,
+    videoMonthDay: cadastro.videoMonthDay ?? prospection.videoMonthDay,
     lastContactAt: latestDate(cadastro.lastContactAt, prospection.lastContactAt),
     nextAction: cadastro.nextAction ?? prospection.nextAction,
     nextActionDate: latestDate(cadastro.nextActionDate, prospection.nextActionDate),
@@ -540,6 +551,7 @@ function buildClientFromDashboard(row: Record<string, unknown>): ParsedClient | 
     offeredMediaType: null,
     videoFrequency: "weekly",
     videoWeekday: 1,
+    videoMonthDay: null,
     lastContactAt: null,
     nextAction: toText(cell(row, "Próxima Ação")),
     contactFrequencyDays: 14,

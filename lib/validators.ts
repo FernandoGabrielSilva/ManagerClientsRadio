@@ -27,6 +27,7 @@ export const clientSchema = z.object({
   offeredMediaType: z.string().optional().nullable(),
   videoFrequency: z.enum(["weekly", "monthly"]),
   videoWeekday: z.number().int().min(0).max(127),
+  videoMonthDay: z.number().int().min(1).max(31).optional().nullable(),
   lastContactAt: z.string().optional().nullable(),
   nextContactAt: z.string().optional().nullable(),
   contactFrequencyDays: z.number().int().min(1).max(365),
@@ -45,6 +46,14 @@ export const clientSchema = z.object({
   nextAction: z.string().optional().nullable(),
   nextActionDate: z.string().optional().nullable(),
   dateConference: z.string().optional().nullable(),
+}).superRefine((value, ctx) => {
+  if (value.videoFrequency === "monthly" && (value.videoMonthDay == null || value.videoMonthDay < 1 || value.videoMonthDay > 31)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["videoMonthDay"],
+      message: "Escolha o dia do mês para o vídeo mensal",
+    });
+  }
 });
 
 export const profileSchema = z.object({

@@ -34,8 +34,15 @@ export function SortFilter({ value, onChange, fields, triggerLabel = "Ordenar" }
     }
   }
 
+  const items = [
+    { value: "default", label: "Padrão" },
+    ...fields.map((f) => ({ value: `field:${f.value}`, label: f.label })),
+    { value: "dir:asc", label: "Crescente" },
+    { value: "dir:desc", label: "Decrescente" },
+  ];
+
   return (
-    <Select onValueChange={handleValueChange} value={selectedValue}>
+    <Select items={items} onValueChange={handleValueChange} value={selectedValue}>
       <SelectTrigger className="w-[170px]">
         <div className="flex gap-2 items-center">
           <ChartNoAxesGantt size={15} />

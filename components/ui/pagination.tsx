@@ -29,7 +29,11 @@ export function Pagination({
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex items-center gap-2">
           <span className="text-sm text-muted-foreground">Itens por página</span>
-          <Select value={String(pageSize)} onValueChange={(value) => onPageSizeChange(Number(value))}>
+          <Select
+            value={String(pageSize)}
+            items={PAGE_SIZE_OPTIONS.map((size) => ({ value: String(size), label: String(size) }))}
+            onValueChange={(value) => onPageSizeChange(Number(value))}
+          >
             <SelectTrigger className="h-8 w-[80px]" aria-label="Itens por página">
               <SelectValue />
             </SelectTrigger>
