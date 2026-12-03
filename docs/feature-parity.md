@@ -51,6 +51,9 @@ Documento de referência para garantir que módulos com funcionalidades semelhan
 - Formulário com máscara de moeda; aceita `onCancel`.
 
 ### Lembretes (`/reminders`)
+- Coluna **Status** (badge): Pendente, Concluído.
+- Coluna **Conclusão**: ícone sempre visível para marcar/reabrir lembrete.
+- Coluna **Editar**: botão de lápis e mover para lixeira.
 - Lista com busca, filtros, sort, paginação, seleção em massa; estado persistido na URL.
 - Visões ativos/arquivados via `ViewTabs` compartilhado.
 - Concluir/reabrir (individual e em massa), arquivar, mover para a lixeira, restaurar, excluir permanentemente.

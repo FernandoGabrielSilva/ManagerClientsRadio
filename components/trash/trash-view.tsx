@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
@@ -93,6 +93,8 @@ export function TrashView({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirm, setConfirm] = useState<{ type: TrashAction | ""; open: boolean }>({ type: "", open: false });
   const [loading, setLoading] = useState(false);
+  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressStart = useRef<{ x: number; y: number } | null>(null);
 
   const filtered = items.filter((it) => {
     if (
@@ -163,6 +165,27 @@ export function TrashView({
     setSelected(new Set());
     syncUrl({ q: "", type: "all", page: 1 });
   }
+
+  function clearLongPress() {
+    if (longPressTimer.current) { clearTimeout(longPressTimer.current); longPressTimer.current = null; }
+    longPressStart.current = null;
+  }
+  function onRowPointerDown(e: React.PointerEvent, id: string) {
+    if ((e.pointerType !== "touch" && e.pointerType !== "mouse") || e.button !== 0) return;
+    if ((e.target as HTMLElement).closest("button, a, input, [role='checkbox'], [data-slot='checkbox']")) return;
+    longPressStart.current = { x: e.clientX, y: e.clientY };
+    clearLongPress();
+    longPressTimer.current = setTimeout(() => {
+      setSelected((prev) => { const next = new Set(prev); next.add(id); return next; });
+    }, 450);
+  }
+  function onRowPointerMove(e: React.PointerEvent) {
+    if (!longPressStart.current) return;
+    const dx = e.clientX - longPressStart.current.x;
+    const dy = e.clientY - longPressStart.current.y;
+    if (Math.hypot(dx, dy) > 8) clearLongPress();
+  }
+  function onRowPointerUp() { clearLongPress(); }
 
   async function runAction() {
     const type = confirm.type;
@@ -273,8 +296,17 @@ export function TrashView({
           </TableHeader>
           <TableBody>
             {paged.map((it) => (
-              <TableRow key={it.id}>
-                <TableCell>
+              <TableRow
+                key={it.id}
+                className="select-none"
+                onPointerDown={(e) => onRowPointerDown(e, it.id)}
+                onPointerMove={onRowPointerMove}
+                onPointerUp={onRowPointerUp}
+                onPointerCancel={onRowPointerUp}
+                onPointerLeave={onRowPointerUp}
+                onContextMenu={(e) => { if (selected.size > 0) e.preventDefault(); }}
+              >
+                <TableCell onPointerDown={(e) => e.stopPropagation()}>
                   <Checkbox
                     checked={selected.has(it.id)}
                     onCheckedChange={() => toggle(it.id)}

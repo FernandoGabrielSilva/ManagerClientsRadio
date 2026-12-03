@@ -217,7 +217,7 @@ export function ClientsTable({
 
   function onRowPointerDown(e: React.PointerEvent, id: string) {
     if (e.button !== 0) return;
-    if (e.pointerType !== "touch") return;
+    if (e.pointerType !== "touch" && e.pointerType !== "mouse") return;
     if ((e.target as HTMLElement).closest("button, a, input, [role='checkbox'], [data-slot='checkbox']")) return;
     longPressFired.current = false;
     longPressStart.current = { x: e.clientX, y: e.clientY };

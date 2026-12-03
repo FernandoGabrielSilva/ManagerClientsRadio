@@ -44,6 +44,7 @@ import { SortFilter } from "@/components/ui/sort-filter";
 import { ViewTabs } from "@/components/layout/view-tabs";
 import { buildQueryString, listQueryHref, type ListQuery } from "@/lib/list-query";
 import { matchesQuery } from "@/lib/search";
+import { cn } from "@/lib/utils";
 import { reminderSchema } from "@/lib/validators";
 
 type ReminderValues = z.infer<typeof reminderSchema>;
@@ -290,7 +291,7 @@ export function RemindersView({
     longPressStart.current = null;
   }
   function onRowPointerDown(e: React.PointerEvent, id: string) {
-    if (e.pointerType !== "touch" || e.button !== 0) return;
+    if ((e.pointerType !== "touch" && e.pointerType !== "mouse") || e.button !== 0) return;
     if ((e.target as HTMLElement).closest("button, a, input, [role='checkbox'], [data-slot='checkbox']")) return;
     longPressStart.current = { x: e.clientX, y: e.clientY };
     clearLongPress();
@@ -584,7 +585,8 @@ export function RemindersView({
               <TableHead>Tipo</TableHead>
               <TableHead>Vencimento</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead className="text-right">Ações</TableHead>
+              <TableHead className="w-16 text-center">Conclusão</TableHead>
+              <TableHead className="w-20 text-center">Editar</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -597,6 +599,7 @@ export function RemindersView({
                 onPointerUp={onRowPointerUp}
                 onPointerCancel={onRowPointerUp}
                 onPointerLeave={onRowPointerUp}
+                onContextMenu={(e) => { if (selected.size > 0) e.preventDefault(); }}
               >
                 <TableCell onPointerDown={(e) => e.stopPropagation()}>
                   <Checkbox
@@ -618,31 +621,32 @@ export function RemindersView({
                 <TableCell className="text-muted-foreground">{r.client?.name ?? "Cliente removido"}</TableCell>
                 <TableCell><Badge variant="outline" className="font-normal">{typeLabels[r.type] ?? r.type}</Badge></TableCell>
                 <TableCell className="tabular-nums">{formatDate(new Date(r.dueDate))}</TableCell>
-                <TableCell>{r.completed ? <Badge variant="secondary">Concluído</Badge> : <Badge>Pendente</Badge>}</TableCell>
-                <TableCell className="text-right">
-                  <div className="flex justify-end gap-1">
-                    {!r.completed && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        aria-label={`Concluir lembrete ${r.title}`}
-                        disabled={busyId === r.id}
-                        onClick={() => toggleComplete(r)}
-                      >
-                        <CheckCircle2 className="h-4 w-4" />
-                      </Button>
+                <TableCell>
+                  <Badge
+                    variant="outline"
+                    className={cn(
+                      "font-normal",
+                      r.completed
+                        ? "bg-emerald-500/15 text-emerald-600 border-emerald-500/30"
+                        : "bg-amber-500/15 text-amber-600 border-amber-500/30"
                     )}
-                    {r.completed && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        aria-label={`Reabrir lembrete ${r.title}`}
-                        disabled={busyId === r.id}
-                        onClick={() => toggleComplete(r)}
-                      >
-                        <RotateCcw className="h-4 w-4" />
-                      </Button>
-                    )}
+                  >
+                    {r.completed ? "Concluído" : "Pendente"}
+                  </Badge>
+                </TableCell>
+                <TableCell className="text-center" onPointerDown={(e) => e.stopPropagation()}>
+                  <Button
+                    size="sm"
+                    variant={r.completed ? "secondary" : "ghost"}
+                    aria-label={r.completed ? `Reabrir lembrete ${r.title}` : `Concluir lembrete ${r.title}`}
+                    disabled={busyId === r.id}
+                    onClick={() => toggleComplete(r)}
+                  >
+                    {r.completed ? <RotateCcw className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}
+                  </Button>
+                </TableCell>
+                <TableCell className="text-center" onPointerDown={(e) => e.stopPropagation()}>
+                  <div className="flex justify-center gap-1">
                     <Button size="sm" variant="ghost" aria-label={`Editar lembrete ${r.title}`} onClick={() => openEdit(r)}><Pencil className="h-4 w-4" /></Button>
                     <Button size="sm" variant="ghost" aria-label={`Mover lembrete ${r.title} para a lixeira`} onClick={() => handleDelete(r.id)}><Trash2 className="h-4 w-4" /></Button>
                   </div>
@@ -651,7 +655,7 @@ export function RemindersView({
             ))}
             {filtered.length === 0 && (
               <TableRow>
-                <TableCell colSpan={7} className="text-center text-muted-foreground">
+                <TableCell colSpan={8} className="text-center text-muted-foreground">
                   {reminders.length === 0 ? "Nenhum lembrete cadastrado." : (
                     <div className="flex flex-col items-center gap-2">
                       <span>Nenhum lembrete encontrado.</span>
