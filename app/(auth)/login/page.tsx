@@ -3,12 +3,15 @@ import { LoginForm } from "./login-form";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ link?: string; reason?: string }>;
+  searchParams: Promise<{ link?: string; reason?: string; error?: string }>;
 }) {
   const sp = await searchParams;
   return (
-    <main id="conteudo-principal" className="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-primary/5 via-background to-primary/10">
-      <LoginForm linkEmail={sp.link} reason={sp.reason} />
+    <main
+      id="conteudo-principal"
+      className="flex min-h-dvh items-center justify-center bg-gradient-to-br from-primary/5 via-background to-primary/10 px-4 py-10"
+    >
+      <LoginForm linkEmail={sp.link} reason={sp.reason} authError={sp.error} />
     </main>
   );
 }
