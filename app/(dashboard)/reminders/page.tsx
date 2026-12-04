@@ -24,7 +24,7 @@ export default async function RemindersPage({
       ? { archivedAt: { not: null }, deletedAt: null }
       : { archivedAt: null, deletedAt: null };
   const baseWhere = role === "admin" ? {} : { userId };
-  const where = { ...baseWhere, ...viewWhere };
+  const where = { ...baseWhere, ...viewWhere, type: { not: "payment" as const } };
   const [reminders, clients] = await Promise.all([
     prisma.reminder.findMany({ where, include: { client: true }, orderBy: { dueDate: "asc" } }),
     prisma.client.findMany({ where: { deletedAt: null, archivedAt: null }, select: { id: true, name: true }, orderBy: { name: "asc" } }),

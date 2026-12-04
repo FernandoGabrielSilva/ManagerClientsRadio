@@ -206,6 +206,6 @@ Padrão-alvo (AlertDialog):
 ## Desvios conhecidos
 
 - Settings usa abas customizadas em vez de `Tabs`; agora possuem ARIA completa, navegação por setas/Home/End e deep-link por `?tab=`.
-- Lembretes usam `Input type="date"` em vez de `Calendar`/`Popover`.
+- Lembretes usam `Input type="date"` em vez de `Calendar`/`Popover`. Contratos usam campos de texto com máscara automática `DD/MM/AAAA` (`maskDateBR` em `lib/date-utils.ts`) para início/término.
 - Cores pontuais sem token semântico (`text-emerald-500`, `text-amber-500`, `text-green-600`, `bg-sky-100`) permanecem em alguns badges; criar tokens `--success`/`--warning` exige pedido explícito.
 - `watch()` do React Hook Form gera warning `react-hooks/incompatible-library` (aceito; o React Compiler pula a memoização desses componentes).

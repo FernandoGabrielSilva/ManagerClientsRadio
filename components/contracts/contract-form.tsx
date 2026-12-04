@@ -2,10 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { contractSchema } from "@/lib/validators";
 import { createContractAction, updateContractAction } from "@/app/actions/contracts";
+import { maskDateBR } from "@/lib/date-utils";
 import { getActiveClientsAction } from "@/app/actions/clients";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
@@ -31,39 +32,67 @@ export function ContractForm({ clients: initialClients, contract, onSuccess, onC
   useEffect(() => {
     getActiveClientsAction().then((c) => { if (Array.isArray(c) && c.length) setClients(c); }).catch(() => {});
   }, []);
-  const { register, handleSubmit, setValue, watch, formState: { errors, isSubmitting } } = useForm<Values>({
+  const c = contract as (Contract & { client?: { id: string } | null; paymentDay?: number | null; paymentMonths?: number | null; paymentIndeterminate?: boolean; paymentAmount?: number | null; paymentStartDate?: Date | null }) | undefined;
+  const { register, control, handleSubmit, setValue, watch, formState: { errors, isSubmitting } } = useForm<Values>({
     resolver: zodResolver(contractSchema),
-    defaultValues: contract
+    defaultValues: c
       ? {
-          number: contract.number ?? "",
-          clientId: contract.clientId ?? contract.client?.id ?? "",
-          sellerName: contract.sellerName ?? "",
-          program: contract.program ?? "",
-          startDate: contract.startDate ? new Date(contract.startDate).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10),
-          durationMonths: contract.durationMonths ?? 3,
-          endDate: contract.endDate ? new Date(contract.endDate).toISOString().slice(0, 10) : "",
-          mediaType: contract.mediaType ?? "Spot 30s",
-          insertionsPerDay: contract.insertionsPerDay ?? null,
-          insertionsPerMonth: contract.insertionsPerMonth ?? contract.insertions ?? null,
-          timeSlots: contract.timeSlots ?? "",
-          value: contract.value ?? null,
-          totalValue: contract.totalValue ?? null,
-          paymentInfo: contract.paymentInfo ?? "",
-          notes: contract.notes ?? "",
+          number: c.number ?? "",
+          clientId: c.clientId ?? c.client?.id ?? "",
+          sellerName: c.sellerName ?? "",
+          program: c.program ?? "",
+          startDate: c.startDate ? new Date(c.startDate).toLocaleDateString("pt-BR", { timeZone: "UTC" }) : new Date().toLocaleDateString("pt-BR"),
+          durationMonths: c.durationMonths ?? 3,
+          endDate: c.endDate ? new Date(c.endDate).toLocaleDateString("pt-BR", { timeZone: "UTC" }) : "",
+          mediaType: c.mediaType ?? "Spot 30s",
+          insertionsPerDay: c.insertionsPerDay ?? null,
+          insertionsPerMonth: c.insertionsPerMonth ?? c.insertions ?? null,
+          timeSlots: c.timeSlots ?? "",
+          value: c.value ?? null,
+          totalValue: c.totalValue ?? null,
+          paymentInfo: c.paymentInfo ?? "",
+          notes: c.notes ?? "",
+          paymentDay: c.paymentDay ?? null,
+          paymentMonths: c.paymentMonths ?? null,
+          paymentIndeterminate: c.paymentIndeterminate ?? false,
+          paymentAmount: c.paymentAmount ?? null,
+          paymentStartDate: c.paymentStartDate ? new Date(c.paymentStartDate).toISOString().slice(0,10) : "",
         }
       : {
           mediaType: "Spot 30s",
-          startDate: new Date().toISOString().slice(0, 10),
+          startDate: new Date().toLocaleDateString("pt-BR"),
           durationMonths: 3,
           endDate: "",
           sellerName: "",
+          paymentIndeterminate: false,
+          paymentDay: null,
+          paymentMonths: null,
+          paymentAmount: null,
+          paymentStartDate: "",
         },
   });
 
+  function brToIsoDate(v?: string | null) {
+    if (!v) return v ?? null;
+    const m = v.trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+    return v; // already ISO or other
+  }
+
   async function onSubmit(values: Values) {
+    const normalized: Values = {
+      ...values,
+      startDate: brToIsoDate(values.startDate) || values.startDate,
+      endDate: brToIsoDate(values.endDate) || null,
+      paymentDay: values.paymentDay && !Number.isNaN(values.paymentDay) ? values.paymentDay : null,
+      paymentMonths: values.paymentMonths && !Number.isNaN(values.paymentMonths) ? values.paymentMonths : null,
+      paymentAmount: values.paymentAmount && !Number.isNaN(values.paymentAmount) ? values.paymentAmount : null,
+      paymentStartDate: values.paymentStartDate || null,
+      paymentIndeterminate: !!values.paymentIndeterminate,
+    };
     const res = contract
-      ? await updateContractAction(contract.id, values)
-      : await createContractAction(values);
+      ? await updateContractAction(contract.id, normalized)
+      : await createContractAction(normalized);
     if (res?.error) { toast.add({ title: "Erro", description: res.error }); return; }
     if (onSuccess) { onSuccess(); router.refresh(); return; }
     router.push("/contracts");
@@ -102,18 +131,8 @@ export function ContractForm({ clients: initialClients, contract, onSuccess, onC
           <Input id="program" {...register("program")} placeholder="Ex: Institucional / Ofertas" />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="startDate">Data de Início *</Label>
-          <Input id="startDate" type="date" aria-invalid={!!errors.startDate} aria-describedby={errors.startDate ? "startDate-error" : undefined} {...register("startDate")} />
-          {errors.startDate && <p id="startDate-error" role="alert" className="text-sm text-destructive">{errors.startDate.message}</p>}
-        </div>
-        <div className="space-y-2">
           <Label htmlFor="durationMonths">Duração (meses)</Label>
-          <Input id="durationMonths" type="number" min={0} {...register("durationMonths", { valueAsNumber: true })} />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="endDate">Data de Término</Label>
-          <Input id="endDate" type="date" {...register("endDate")} />
-          <p className="text-xs text-muted-foreground">Deixe em branco para calcular pela duração.</p>
+          <Input id="durationMonths" type="number" min={0} {...register("durationMonths", { setValueAs: (v) => v === "" || v === null || Number.isNaN(Number(v)) ? null : Number(v) })} />
         </div>
         <div className="space-y-2">
           <Label htmlFor="mediaType">Tipo de Mídia *</Label>
@@ -122,30 +141,17 @@ export function ContractForm({ clients: initialClients, contract, onSuccess, onC
         </div>
         <div className="space-y-2">
           <Label htmlFor="insertionsPerDay">Qtd. Inserções / Dia</Label>
-          <Input id="insertionsPerDay" type="number" min={0} {...register("insertionsPerDay", { valueAsNumber: true })} />
+          <Input id="insertionsPerDay" type="number" min={0} {...register("insertionsPerDay", { setValueAs: (v) => v === "" || v === null || Number.isNaN(Number(v)) ? null : Number(v) })} />
         </div>
         <div className="space-y-2">
           <Label htmlFor="insertionsPerMonth">Total Inserções / Mês</Label>
-          <Input id="insertionsPerMonth" type="number" min={0} {...register("insertionsPerMonth", { valueAsNumber: true })} />
+          <Input id="insertionsPerMonth" type="number" min={0} {...register("insertionsPerMonth", { setValueAs: (v) => v === "" || v === null || Number.isNaN(Number(v)) ? null : Number(v) })} />
         </div>
         <div className="space-y-2">
           <Label htmlFor="timeSlots">Horários de Veiculação</Label>
           <Input id="timeSlots" {...register("timeSlots")} placeholder="Ex: 08:00, 12:00, 18:00" />
         </div>
-        <div className="space-y-2">
-          <Label htmlFor="value">Valor Mensal (R$)</Label>
-          <Input
-            id="value"
-            value={watch("value") != null ? Number(watch("value")).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ""}
-            onChange={(e) => {
-              const formatted = formatCurrency(e.target.value);
-              e.target.value = formatted;
-              const digits = e.target.value.replace(/\D/g, "");
-              setValue("value", digits ? Number(digits) / 100 : null);
-            }}
-            placeholder="0,00"
-          />
-        </div>
+
         <div className="space-y-2">
           <Label htmlFor="totalValue">Valor Total / Valor Bruto (R$)</Label>
           <Input
@@ -161,10 +167,82 @@ export function ContractForm({ clients: initialClients, contract, onSuccess, onC
           />
         </div>
         <div className="space-y-2 md:col-span-2">
-          <Label htmlFor="paymentInfo">Pagamento / Vencimento</Label>
-          <Input id="paymentInfo" {...register("paymentInfo")} placeholder="Ex: Dia 19 de cada mês — Pix / Boleto" />
+          <Label htmlFor="paymentInfo">Pagamento / Vencimento (texto)</Label>
+          <Input id="paymentInfo" {...register("paymentInfo")} placeholder="Ex: Pix / Boleto" />
         </div>
       </div>
+
+      <div className="space-y-4 rounded-lg border p-4">
+        <div>
+          <h3 className="text-sm font-medium">Pagamentos do contrato</h3>
+          <p className="text-xs text-muted-foreground">Os meses de pagamento são gerados com base na data de início, data de término e valor mensal.</p>
+        </div>
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor="startDate">Data de Início *</Label>
+            <Controller
+              control={control}
+              name="startDate"
+              render={({ field }) => (
+                <Input
+                  id="startDate"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={10}
+                  placeholder="DD/MM/AAAA"
+                  aria-invalid={!!errors.startDate}
+                  aria-describedby={errors.startDate ? "startDate-error" : undefined}
+                  name={field.name}
+                  value={field.value ?? ""}
+                  onChange={(e) => field.onChange(maskDateBR(e.target.value))}
+                  onBlur={field.onBlur}
+                  ref={field.ref}
+                />
+              )}
+            />
+            {errors.startDate && <p id="startDate-error" role="alert" className="text-sm text-destructive">{errors.startDate.message}</p>}
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="endDate">Data de Término</Label>
+            <Controller
+              control={control}
+              name="endDate"
+              render={({ field }) => (
+                <Input
+                  id="endDate"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={10}
+                  placeholder="DD/MM/AAAA"
+                  name={field.name}
+                  value={field.value ?? ""}
+                  onChange={(e) => field.onChange(maskDateBR(e.target.value))}
+                  onBlur={field.onBlur}
+                  ref={field.ref}
+                />
+              )}
+            />
+            <p className="text-xs text-muted-foreground">Deixe em branco para calcular pela duração.</p>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="value">Valor Mensal (R$)</Label>
+            <Input
+              id="value"
+              value={watch("value") != null ? Number(watch("value")).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ""}
+              onChange={(e) => {
+                const formatted = formatCurrency(e.target.value);
+                e.target.value = formatted;
+                const digits = e.target.value.replace(/\D/g, "");
+                setValue("value", digits ? Number(digits) / 100 : null);
+              }}
+              placeholder="0,00"
+            />
+          </div>
+        </div>
+      </div>
+
       <div className="space-y-2">
         <Label htmlFor="notes">Observações de Veiculação</Label>
         <Textarea id="notes" rows={3} {...register("notes")} />

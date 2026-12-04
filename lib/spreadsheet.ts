@@ -419,7 +419,7 @@ export type ParsedContract = {
 
 export type ParsedEvent = {
   start: Date;
-  type: "video" | "contact" | "contract_expiry" | "custom";
+  type: "video" | "contact" | "contract_expiry" | "payment" | "custom";
   title: string;
   clientName: string | null;
   responsible: string | null;
@@ -714,6 +714,7 @@ export function parseContracts(sheets: SheetMatrices): ParsedContract[] {
 
 function eventTypeFromLabel(label: string | null): ParsedEvent["type"] {
   const value = normalizeHeader(label);
+  if (value.includes("pagamento")) return "payment";
   if (value.includes("renov") || value.includes("vencimento")) return "contract_expiry";
   if (value.includes("video")) return "video";
   if (value.includes("visita") || value.includes("retorno") || value.includes("follow")) return "contact";

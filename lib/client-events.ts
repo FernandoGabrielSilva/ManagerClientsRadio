@@ -3,6 +3,7 @@ export const CLIENT_EVENT_PREFIXES = [
   "Próximo contato:",
   "Próxima ação:",
   "Vencimento Contrato",
+  "Pagamento -",
   "Enviar vídeo:",
   "Contatar:",
   "Sugerir mudança de anúncio:",

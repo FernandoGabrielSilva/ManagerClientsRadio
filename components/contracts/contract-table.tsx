@@ -22,7 +22,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { formatDate } from "@/lib/date-utils";
-import { differenceInDays } from "date-fns";
 import { toast } from "@/components/ui/toast";
 import { archiveContractsAction, deleteContractsAction, restoreContractsAction, toggleContractConcludedAction } from "@/app/actions/contracts";
 import { ContractForm } from "@/components/contracts/contract-form";
@@ -30,45 +29,24 @@ import { CheckCircle2, Pencil } from "lucide-react";
 import type { Contract } from "@/generated/prisma/client";
 import type { ListQuery } from "@/lib/list-query";
 import { buildQueryString, listQueryHref } from "@/lib/list-query";
-import { matchesQuery, normalizeText } from "@/lib/search";
+import { matchesQuery } from "@/lib/search";
+import {
+  CONTRACT_STATUS_LABELS,
+  canonicalContractStatus,
+  daysUntil,
+  paymentDays,
+  resolveContractStatus,
+  type ContractPaymentLike,
+} from "@/lib/contract-status";
 import { cn } from "@/lib/utils";
 
 type ContractRow = Contract & {
   client?: { id: string; name: string | null } | null;
   vendor?: { name: string | null } | null;
+  payments?: ContractPaymentLike[];
 };
 
-type StatusLabel = "Ativo" | "Perto de Vencer" | "Vencido" | "Concluído";
 type ConfirmType = "archive" | "delete" | "restore";
-
-const STATUS_LABELS: StatusLabel[] = ["Ativo", "Perto de Vencer", "Vencido", "Concluído"];
-
-/** Aceita tanto os rótulos exibidos quanto os valores internos (active/near_expiry/expired). */
-const STATUS_ALIASES: Record<string, StatusLabel> = {
-  active: "Ativo",
-  ativo: "Ativo",
-  "near expiry": "Perto de Vencer",
-  near: "Perto de Vencer",
-  "perto de vencer": "Perto de Vencer",
-  expired: "Vencido",
-  vencido: "Vencido",
-  concluded: "Concluído",
-  concluido: "Concluído",
-  concluído: "Concluído",
-};
-
-function canonicalStatus(value: string): StatusLabel | null {
-  const key = normalizeText(value).replace(/[\s_-]+/g, " ");
-  if (!key || key === "all" || key === "todos status" || key === "todas situacoes") return null;
-  if (STATUS_ALIASES[key]) return STATUS_ALIASES[key];
-  return STATUS_LABELS.find((label) => normalizeText(label) === key) ?? null;
-}
-
-function contractStatus(c: ContractRow): StatusLabel {
-  if ((c as ContractRow & { status?: string }).status === "concluded") return "Concluído";
-  const days = differenceInDays(new Date(c.endDate), new Date());
-  return days < 0 ? "Vencido" : days <= 30 ? "Perto de Vencer" : "Ativo";
-}
 
 function contractCount(count: number) {
   return `${count} ${count === 1 ? "contrato" : "contratos"}`;
@@ -181,10 +159,10 @@ export function ContractTable({
     });
   }
 
-  const wantedStatus = statusFilter === "all" ? null : canonicalStatus(statusFilter);
+  const wantedStatus = statusFilter === "all" ? null : canonicalContractStatus(statusFilter);
   const filtered = contracts
     .filter((c) => {
-      const status = contractStatus(c);
+      const status = resolveContractStatus(c);
       if (!matchesQuery(query, [
         c.number,
         c.client?.name,
@@ -359,7 +337,7 @@ export function ContractTable({
           value={statusFilter}
           items={[
             { value: "all", label: "Todos status" },
-            ...STATUS_LABELS.map((status) => ({ value: status, label: status })),
+            ...CONTRACT_STATUS_LABELS.map((status) => ({ value: status, label: status })),
           ]}
           onValueChange={(v) => { setStatusFilter(v ?? "all"); setPage(1); syncUrl({ status: v ?? "all", page: 1 }); }}
         >
@@ -368,7 +346,7 @@ export function ContractTable({
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">Todos status</SelectItem>
-            {STATUS_LABELS.map((status) => <SelectItem key={status} value={status}>{status}</SelectItem>)}
+            {CONTRACT_STATUS_LABELS.map((status) => <SelectItem key={status} value={status}>{status}</SelectItem>)}
           </SelectContent>
         </Select>
         <SortFilter
@@ -426,7 +404,7 @@ export function ContractTable({
               <TableHead className="text-right">Valor</TableHead>
               <TableHead>Início</TableHead>
               <TableHead className="text-right">Término</TableHead>
-              <TableHead className="text-right">Dias</TableHead>
+              <TableHead className="text-right">Dias (pagamento)</TableHead>
               <TableHead>Status</TableHead>
               <TableHead className="w-16 text-center">Conclusão</TableHead>
               <TableHead className="w-16 text-center">Editar</TableHead>
@@ -434,15 +412,15 @@ export function ContractTable({
           </TableHeader>
           <TableBody>
             {paged.map((c) => {
-              const rawDays = differenceInDays(new Date(c.endDate), new Date());
-              const status = contractStatus(c);
-              const days = status === "Concluído" ? 0 : rawDays;
+              const payDays = paymentDays(c.payments);
+              const status = resolveContractStatus(c);
+              const days = status === "Concluído" ? 0 : payDays ?? daysUntil(new Date(c.endDate));
               const badgeClass =
-                status === "Concluído"
+                status === "Concluído" || status === "Pago"
                   ? "bg-emerald-500/15 text-emerald-600 border-emerald-500/30"
-                  : status === "Vencido"
+                  : status === "Atrasado" || status === "Vencido"
                     ? "bg-destructive/15 text-destructive border-destructive/30"
-                    : status === "Perto de Vencer"
+                    : status === "No prazo" || status === "Dia do pagamento" || status === "Perto de Vencer" || status === "Pago com atraso"
                       ? "bg-amber-500/15 text-amber-600 border-amber-500/30"
                       : "bg-primary/10 text-primary border-primary/30";
               return (

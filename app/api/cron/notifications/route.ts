@@ -139,6 +139,36 @@ export async function GET(req: Request) {
     }
   }
 
+  // contract payment alerts (due today / overdue)
+  if (!truncated && !timedOut() && created < MAX_NOTIFICATIONS_CREATED) {
+    const payments = await prisma.contractPayment.findMany({
+      where: { paidAt: null, dueDate: { lte: new Date(today.getTime() + 86400000 - 1) }, contract: { deletedAt: null, archivedAt: null } },
+      include: { contract: { include: { client: true } } },
+      take: MAX_CONTRACTS,
+      orderBy: { dueDate: "asc" },
+    });
+    for (const p of payments) {
+      if (timedOut() || created >= MAX_NOTIFICATIONS_CREATED) { truncated = true; break; }
+      const due = new Date(p.dueDate);
+      const dueLabel = due.toISOString().slice(0, 10);
+      const exists = await prisma.notification.findFirst({
+        where: { userId: p.userId, title: { contains: "Pagamento" }, message: { contains: dueLabel }, createdAt: { gte: today } },
+      });
+      if (exists) continue;
+      await prisma.notification.create({
+        data: {
+          userId: p.userId,
+          clientId: p.contract.clientId,
+          type: "warning",
+          title: `Pagamento do contrato ${p.contract.client?.name ?? ""}`,
+          message: `Pagamento ${due < today ? "atrasado" : "vence hoje"} (${dueLabel}).`,
+          link: `/contracts/${p.contractId}`,
+        },
+      });
+      created++;
+    }
+  }
+
   // purge trash older than retention window
   if (!timedOut()) {
     const rawTrashDays = Number(process.env.TRASH_RETENTION_DAYS || 30);

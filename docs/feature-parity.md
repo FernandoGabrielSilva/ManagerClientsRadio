@@ -19,10 +19,10 @@ Documento de referência para garantir que módulos com funcionalidades semelhan
 ## Funcionalidades por módulo
 
 ### Dashboard (`/dashboard`)
-- Stats: visitas hoje, vídeo hoje, contato atrasado, contratos a vencer, clientes ativos.
-- Calendário mensal + agenda do dia alimentados pelos mesmos eventos persistidos dos clientes; âncora `#calendario` para o atalho `/calendar`.
-- Ações pendentes (último contato, próximo contato, próxima ação, vídeos, contatos atrasados e mudança de anúncio) derivadas dos eventos de hoje, incluindo eventos personalizados sem cliente (link alternativo para `/reminders`).
-- Lembretes recentes ao lado dos contratos a vencer e vencidos (PI, cliente e dias restantes), com filtro por quantidade de dias e lista rolável ordenada por prazo com desempate por `id`.
+- Stats: visitas hoje, vídeo hoje, contato atrasado, pagamentos pendentes, clientes ativos.
+- Calendário mensal + agenda do dia alimentados pelos mesmos eventos persistidos dos clientes; âncora `#calendario` para o atalho `/calendar`. A agenda do dia tem rolagem própria dentro do card.
+- Ações pendentes (último contato, próximo contato, próxima ação, vídeos, contatos atrasados e mudança de anúncio) derivadas dos eventos de hoje, incluindo eventos personalizados sem cliente (link alternativo para `/reminders`); lista rolável dentro do card.
+- Lembretes recentes ao lado dos vencimentos mensais dos contratos, ambos em listas roláveis dentro de cards de altura fixa. A seção **Contratos** exibe somente os pagamentos mensais pendentes, com seletor de janela em dias (5, 10, 15, 30, 60 ou 90; padrão 30), sem duplicar os vencimentos finais dos contratos. Cada item mostra os dias restantes (`Faltam X dias`, `Vence hoje` ou `Atrasado há X dias`).
 - Exclusão de evento personalizado e de lembrete com `AlertDialog`; eventos automáticos dos clientes não são excluíveis manualmente. Soft delete de lembrete é descrito como tal (pode ser restaurado na lixeira).
 
 ### Clientes (`/clients`, `/clients/new`, `/clients/[id]`)
@@ -44,11 +44,15 @@ Documento de referência para garantir que módulos com funcionalidades semelhan
 - Visões ativos/arquivados via `ViewTabs` compartilhado.
 - Arquivar, mover para a lixeira, restaurar, excluir permanentemente (somente `/trash`).
 - Busca usa o status calculado (`contractStatus`), programa e observações, não o status persistido cru.
+- Coluna **Dias (pagamento)** exibe quantos dias faltam para o próximo `ContractPayment` pendente (não para o término do contrato).
+- Coluna **Status** reflete o pagamento mensal: `No prazo`, `Dia do pagamento`, `Atrasado`, `Pago com atraso`, `Pago`; contratos marcados manualmente como concluídos permanecem `Concluído`. O status usa sempre a **parcela pendente mais antiga** (nunca uma parcela já paga), então um contrato com próximo pagamento em 1 dia mostra `No prazo`.
+- Pagamentos mensais gerados a partir de `startDate`/`endDate` e do valor mensal (`Contract.value`).
+- Pagamentos pendentes aparecem no calendário/agenda (`EventType.payment`) e nas ações pendentes do dashboard; ao confirmar ou marcar atraso, eventos e Google Calendar são sincronizados. Pagamentos não geram lembretes.
 - Exportar Excel e PDF; importar planilha completa (contratos a partir do dashboard).
 - Criar via dialog (`/contracts/new` redireciona para `/contracts`).
 - Editar via dialog.
-- Detalhe em cards; upload de PDF.
-- Formulário com máscara de moeda; aceita `onCancel`.
+- Detalhe em cards; upload de PDF; lista de pagamentos com **Confirmar pagamento**, **Pago com atraso** e **Marcar pendente**.
+- Formulário com máscara de moeda; datas de pagamento digitadas em `DD/MM/AAAA`; aceita `onCancel`.
 
 ### Lembretes (`/reminders`)
 - Coluna **Status** (badge): Pendente, Concluído.
@@ -105,7 +109,7 @@ Elementos comuns:
 - Estado da lista (busca, filtros, ordenação, página, tamanho) na URL via `lib/list-query.ts` (`parseListQuery`, `buildQueryString`, `listQueryHref`), lido na página server e reescrito com `router.replace(..., { scroll: false })`; links de detalhe preservam a query.
 - Abas de visão (`active`/`archived`) via `ViewTabs` (`components/layout/view-tabs.tsx`), com `aria-current`.
 - Paginação client-side (`components/ui/pagination.tsx`), padrão 30 itens, seletor 10/30/50/100, `role="status"` na contagem, `aria-current="page"`, `aria-label` no seletor e nos botões.
-- Seleção por long-press (450ms) **somente em touch** (`pointerType === "touch"`) e checkbox no cabeçalho com `indeterminate` e `aria-label`; seleção limpa ao trocar de página.
+- Seleção por long-press (450ms) em touch e mouse (`pointerType === "touch" | "mouse"`) e checkbox no cabeçalho com `indeterminate` e `aria-label`; seleção limpa ao trocar de página.
 - Barra de ações em massa quando `selected.size > 0`, com “Limpar seleção (N)” — distinto de “Limpar busca e filtros”.
 - Acesso por teclado via `button` na célula identificadora (sem `cursor-pointer` na linha).
 - Confirmação destrutiva via `AlertDialog`, título dinâmico, descrição com consequência e botão com o verbo da ação; `variant="destructive"` apenas para exclusão definitiva; `try/catch/finally` e toast de erro.
@@ -145,3 +149,4 @@ Elementos comuns:
 - Integração Google Calendar.
 - Importação/exportação XLSX/PDF com modelo unificado.
 - Eventos de clientes (último contato, próximo contato, próxima ação, vídeo semanal/mensal, vencimento e mudança de anúncio) gerados/regenerados automaticamente.
+- Pagamentos mensais de contratos (`ContractPayment`) com status `No prazo`/`Dia do pagamento`/`Atrasado`/`Pago com atraso`/`Pago`, propagados para calendário, agenda, ações pendentes do dashboard, notificações e Google Calendar; não são exibidos em Lembretes nem no painel Lembretes do dashboard.

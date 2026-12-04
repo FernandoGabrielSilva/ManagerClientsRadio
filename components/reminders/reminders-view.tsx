@@ -162,7 +162,7 @@ export function RemindersView({
     getActiveClientsAction().then((c) => { if (Array.isArray(c) && c.length) setClientList(c); }).catch(() => {});
   }, []);
   const [query, setQuery] = useState(initialQuery.q);
-  const [typeFilter, setTypeFilter] = useState(initialQuery.type);
+  const [typeFilter, setTypeFilter] = useState(initialQuery.type === "payment" ? "all" : initialQuery.type);
   const [statusFilter, setStatusFilter] = useState(initialQuery.status);
   const [sort, setSort] = useState(initialQuery.sort);
   const [page, setPage] = useState(initialQuery.page);
@@ -191,7 +191,10 @@ export function RemindersView({
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressStart = useRef<{ x: number; y: number } | null>(null);
 
-  const typesList = useMemo(() => Array.from(new Set(reminders.map((r) => r.type).filter(Boolean))), [reminders]);
+  const typesList = useMemo(
+    () => Array.from(new Set(reminders.map((r) => r.type).filter((t) => Boolean(t) && t !== "payment"))),
+    [reminders],
+  );
 
   function syncUrl(patch: Partial<ListQuery>) {
     const merged: ListQuery = {

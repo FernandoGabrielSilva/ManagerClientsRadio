@@ -55,6 +55,7 @@ export function CalendarView() {
     video: "bg-primary/10 text-primary",
     contact: "bg-accent text-foreground",
     contract_expiry: "bg-destructive/10 text-destructive",
+    payment: "bg-emerald-500/15 text-emerald-600 border-emerald-500/30",
     custom: "bg-muted text-foreground",
   };
 

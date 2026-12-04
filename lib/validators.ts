@@ -79,7 +79,7 @@ export const eventSchema = z.object({
   start: z.string(),
   end: z.string().optional().nullable(),
   allDay: z.boolean().optional(),
-  type: z.enum(["video", "contact", "contract_expiry", "custom"]),
+  type: z.enum(["video", "contact", "contract_expiry", "payment", "custom"]),
   clientId: z.string().optional().nullable(),
 });
 
@@ -109,4 +109,9 @@ export const contractSchema = z.object({
   totalValue: z.number().optional().nullable(),
   paymentInfo: z.string().optional().nullable(),
   notes: z.string().optional().nullable(),
+  paymentDay: z.number().int().min(1).max(31).optional().nullable(),
+  paymentMonths: z.number().int().min(1).max(120).optional().nullable(),
+  paymentIndeterminate: z.boolean().optional(),
+  paymentAmount: z.number().optional().nullable(),
+  paymentStartDate: z.string().optional().nullable(),
 });

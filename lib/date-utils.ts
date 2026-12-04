@@ -51,6 +51,14 @@ export function isContractExpiringSoon(contractEnd: Date | null, days = 30, now 
   return !isBefore(end, startOfDay(now)) && differenceInDays(end, now) <= days;
 }
 
+/** Aplica a máscara DD/MM/AAAA enquanto o usuário digita ou cola uma data. */
+export function maskDateBR(value: string): string {
+  const digits = value.replace(/\D/g, "").slice(0, 8);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+}
+
 export function formatDate(date: Date | null | undefined, fmt = "dd/MM/yyyy"): string {
   if (!date) return "—";
   const d = new Date(date);

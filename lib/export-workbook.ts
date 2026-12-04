@@ -127,6 +127,8 @@ function eventTypeLabel(event: EventLike): string {
       return "Visita Comercial";
     case "contract_expiry":
       return "Vencimento de Contrato";
+    case "payment":
+      return "Pagamento de Contrato";
     case "video":
       return "Envio de Vídeo";
     default:

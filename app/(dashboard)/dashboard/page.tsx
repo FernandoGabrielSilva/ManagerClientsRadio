@@ -3,7 +3,6 @@ import { auth } from "@/auth";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { daysSinceContact } from "@/lib/date-utils";
-import { diffDays } from "@/lib/spreadsheet";
 import {
   CLIENT_EVENT_PREFIXES,
   isManagedClientEventTitle,
@@ -24,16 +23,15 @@ import {
 import { PageHeader } from "@/components/layout/page-header";
 import { DashboardReminders } from "@/components/dashboard/dashboard-reminders";
 import { DashboardMiddle } from "@/components/dashboard/dashboard-middle";
+import { ContractDaysFilter } from "@/components/dashboard/contract-days-filter";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
-import { ContractDaysFilter } from "@/components/dashboard/contract-days-filter";
 import type { Client, Contract } from "@/generated/prisma/client";
 
 type ContractWithClient = Contract & { client: Client };
 
-const CONTRACT_DAYS_OPTIONS = [5, 10, 15, 30, 60, 90] as const;
-const DEFAULT_CONTRACT_DAYS = 5;
+const PAYMENT_DAYS_OPTIONS = [5, 10, 15, 30, 60, 90] as const;
+const DEFAULT_PAYMENT_DAYS = 30;
 
 export const metadata: Metadata = {
   title: "Dashboard | Raysse Manager",
@@ -45,21 +43,23 @@ function formatPiNumber(number: string | null): string {
   return `PI ${number.replace(/^PI\s*/i, "")}`;
 }
 
-function contractDaysLabel(endDate: Date): { label: string; className: string } {
-  const days = diffDays(endDate) ?? 0;
-  const plural = (value: number) => `${value} ${value === 1 ? "dia" : "dias"}`;
+function paymentDaysLabel(dueDate: Date, todayUtc: Date): { text: string; className: string } {
+  const days = Math.round(
+    (new Date(dueDate).getTime() - todayUtc.getTime()) / 86400000,
+  );
   if (days < 0) {
+    const late = Math.abs(days);
     return {
-      label: `Vencido há ${plural(Math.abs(days))}`,
+      text: `Atrasado há ${late} ${late === 1 ? "dia" : "dias"}`,
       className: "text-destructive",
     };
   }
   if (days === 0) {
-    return { label: "Vence hoje", className: "text-amber-500" };
+    return { text: "Vence hoje", className: "text-amber-600" };
   }
   return {
-    label: `Faltam ${plural(days)}`,
-    className: days <= 7 ? "text-amber-500" : "text-muted-foreground",
+    text: `Faltam ${days} ${days === 1 ? "dia" : "dias"}`,
+    className: days <= 5 ? "text-amber-600" : "text-muted-foreground",
   };
 }
 
@@ -75,9 +75,9 @@ export default async function DashboardPage({
   const query = await searchParams;
   const rawDays = Array.isArray(query.dias) ? query.dias[0] : query.dias;
   const parsedDays = Number.parseInt(rawDays ?? "", 10);
-  const maxDays = CONTRACT_DAYS_OPTIONS.some((option) => option === parsedDays)
+  const paymentDays = PAYMENT_DAYS_OPTIONS.some((option) => option === parsedDays)
     ? parsedDays
-    : DEFAULT_CONTRACT_DAYS;
+    : DEFAULT_PAYMENT_DAYS;
   const where =
     role === "admin" ? { deletedAt: null, archivedAt: null } : { OR: [{ userId }, { vendorId: userId }], deletedAt: null, archivedAt: null };
   const clients: Client[] = await prisma.client.findMany({
@@ -93,7 +93,11 @@ export default async function DashboardPage({
     orderBy: [{ endDate: "asc" }, { id: "asc" }],
   });
   const reminders = await prisma.reminder.findMany({
-    where: role === "admin" ? { deletedAt: null } : { userId, deletedAt: null },
+    where: {
+      ...(role === "admin" ? {} : { userId }),
+      deletedAt: null,
+      type: { not: "payment" as const },
+    },
     orderBy: { dueDate: "asc" },
     take: 8,
   });
@@ -134,19 +138,22 @@ export default async function DashboardPage({
   const pendingActionEvents = todayEvents.filter(
     (event) => !event.clientId || isManagedClientEventTitle(event.title),
   );
-  const expiring = contracts
-    .filter((c: ContractWithClient) => {
-      const days = diffDays(c.endDate) ?? 0;
-      return days <= maxDays;
-    })
-    .sort(
-      (a, b) =>
-        new Date(a.endDate).getTime() - new Date(b.endDate).getTime() ||
-        a.id.localeCompare(b.id),
-    );
-  const hasOverdueContracts = expiring.some(
-    (c: ContractWithClient) => (diffDays(c.endDate) ?? 0) < 0,
-  );
+  const pendingPaymentsWhere = {
+    ...(role === "admin" ? {} : { userId }),
+    paidAt: null,
+    dueDate: { lte: new Date(todayUtc.getTime() + paymentDays * 86400000) },
+    contract: { deletedAt: null, archivedAt: null },
+  };
+
+  const [pendingPayments, pendingPaymentsCount] = await Promise.all([
+    prisma.contractPayment.findMany({
+      where: pendingPaymentsWhere,
+      include: { contract: { include: { client: true } } },
+      orderBy: [{ dueDate: "asc" }],
+      take: 20,
+    }),
+    prisma.contractPayment.count({ where: pendingPaymentsWhere }),
+  ]);
   const activeCount = clients.filter(
     (c: Client) => c.contractStatus === "active",
   ).length;
@@ -201,8 +208,8 @@ export default async function DashboardPage({
       tone: "text-destructive",
     },
     {
-      label: "A vencer e vencidos",
-      value: expiring.length,
+      label: "Pagamentos pendentes",
+      value: pendingPaymentsCount,
       icon: FileText,
       tone: "text-amber-500",
     },
@@ -257,33 +264,38 @@ export default async function DashboardPage({
           <section className="space-y-3">
             <h2 className="text-sm font-semibold text-foreground/80">Ações pendentes</h2>
             <Card className="h-[360px]">
-              <CardContent className="p-0 h-[360px] overflow-auto">
+              <CardContent
+                role="region"
+                aria-label="Ações pendentes"
+                tabIndex={0}
+                className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
                 {pendingActionEvents.length === 0 ? (
                   <div className="p-8 text-sm text-muted-foreground text-center">Nenhuma ação pendente.</div>
                 ) : (
-                  <div
-                    role="region"
-                    aria-label="Ações pendentes"
-                    tabIndex={0}
-                    className="max-h-[360px] divide-y overflow-auto"
-                  >
+                  <div className="divide-y">
                     {pendingActionEvents.map((event) => {
                       const client = event.client;
                       const overdue = event.title.startsWith("Contatar:");
                       const adChangeAction = event.title.startsWith("Sugerir mudança de anúncio:");
+                      const payment = event.type === "payment" || event.title.startsWith("Pagamento -");
                       const video = event.type === "video";
                       const Icon = overdue
                         ? Phone
                         : adChangeAction
                           ? AlertTriangle
-                          : video
-                            ? Video
-                            : CalendarDays;
+                          : payment
+                            ? FileText
+                            : video
+                              ? Video
+                              : CalendarDays;
                       const iconTone = overdue
                         ? "text-destructive"
                         : adChangeAction
                           ? "text-amber-500"
-                          : "text-primary";
+                          : payment
+                            ? "text-emerald-600"
+                            : "text-primary";
                       const days = overdue
                         ? daysSinceContact(client?.lastContactAt ?? null)
                         : null;
@@ -293,21 +305,27 @@ export default async function DashboardPage({
                           : "atrasado"
                         : adChangeAction
                           ? "pendente"
+                          : payment
+                            ? "pagamento"
                           : "Hoje";
                       let label = event.title;
                       if (overdue) label = `Contatar ${client?.name ?? "Cliente"}`;
                       else if (adChangeAction) label = `Sugerir mudança de anúncio ${client?.name ?? "Cliente"}`;
+                      else if (payment) label = event.title.replace(/^Pagamento -\s*/, "Pagamento: ");
                       else if (video) label = `Enviar vídeo para ${client?.name ?? "Cliente"}`;
                       else if (event.title.startsWith("Último contato:")) label = `Último contato com ${client?.name ?? "Cliente"}`;
                       else if (event.title.startsWith("Próximo contato:")) label = `Próximo contato com ${client?.name ?? "Cliente"}`;
                       else if (event.title.startsWith("Próxima ação:")) label = `Próxima ação: ${client?.nextAction ?? "Visita"} · ${client?.name ?? "Cliente"}`;
-                      const href = event.clientId
-                        ? `/clients/${event.clientId}`
-                        : event.type === "custom" ||
-                            event.title.startsWith("Agenda:") ||
-                            event.title.startsWith("Próxima ação:")
-                          ? "/dashboard#calendario"
-                          : "/reminders";
+                      const contractId = (event as { contractId?: string | null }).contractId;
+                      const href = payment && contractId
+                        ? `/contracts/${contractId}`
+                        : event.clientId
+                          ? `/clients/${event.clientId}`
+                          : event.type === "custom" ||
+                              event.title.startsWith("Agenda:") ||
+                              event.title.startsWith("Próxima ação:")
+                            ? "/dashboard#calendario"
+                            : "/reminders";
 
                       return (
                         <Link
@@ -334,63 +352,69 @@ export default async function DashboardPage({
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <section className="space-y-3">
           <h2 className="text-sm font-semibold text-foreground/80">Lembretes</h2>
-          <Card>
-            <CardContent className="p-4">
+          <Card className="h-[360px]">
+            <CardContent
+              role="region"
+              aria-label="Lembretes recentes"
+              tabIndex={0}
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
               <DashboardReminders reminders={reminders} />
             </CardContent>
           </Card>
         </section>
 
         <section className="space-y-3">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-sm font-semibold text-foreground/80">Contratos</h2>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              {hasOverdueContracts && (
-                <Link
-                  href="/contracts"
-                  className={buttonVariants({ variant: "outline", size: "sm" })}
-                >
-                  Ver todos os contratos
-                </Link>
-              )}
-              <ContractDaysFilter days={maxDays} options={CONTRACT_DAYS_OPTIONS} />
+            <div className="flex flex-wrap items-center justify-end gap-3">
+              <span className="text-xs text-muted-foreground">
+                {pendingPaymentsCount} pendente(s)
+              </span>
+              <ContractDaysFilter
+                days={paymentDays}
+                options={PAYMENT_DAYS_OPTIONS}
+                label="Próximos"
+              />
             </div>
           </div>
-          <Card>
-            <CardContent className="p-0">
-              {expiring.length === 0 ? (
-                <div className="space-y-1 p-8 text-sm text-muted-foreground text-center">
-                  <p>Nenhum contrato encontrado.</p>
-                  <p>A vencer e vencidos em até {maxDays} dias.</p>
+          <Card className="h-[360px]">
+            <CardContent
+              role="region"
+              aria-label="Vencimentos mensais dos contratos"
+              tabIndex={0}
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {pendingPayments.length === 0 ? (
+                <div className="p-8 text-sm text-muted-foreground text-center">
+                  Nenhum pagamento pendente nos próximos {paymentDays} dias.
                 </div>
               ) : (
-                <div
-                  role="region"
-                  aria-label="Contratos próximos do vencimento"
-                  tabIndex={0}
-                  className="max-h-[360px] divide-y overflow-auto"
-                >
-                  {expiring.map((c: ContractWithClient) => {
-                    const days = contractDaysLabel(c.endDate);
+                <div className="divide-y">
+                  {pendingPayments.map((p) => {
+                    const due = paymentDaysLabel(p.dueDate, todayUtc);
                     return (
                       <Link
-                        key={c.id}
-                        href={`/contracts/${c.id}`}
+                        key={p.id}
+                        href={`/contracts/${p.contractId}`}
                         className="flex items-center justify-between gap-3 px-5 py-3 text-sm transition-colors hover:bg-muted/50"
                       >
                         <span className="min-w-0">
-                          <span className="block font-medium tabular-nums truncate">
-                            {formatPiNumber(c.number)}
+                          <span className="block truncate font-medium">
+                            {p.contract.client.name}
                           </span>
-                          <span className="block text-xs text-muted-foreground truncate">
-                            {c.client.name}
+                          <span className="block truncate text-xs text-muted-foreground">
+                            {formatPiNumber(p.contract.number)} ·{" "}
+                            {new Date(p.dueDate).toLocaleDateString("pt-BR", {
+                              timeZone: "UTC",
+                            })}
                           </span>
                         </span>
                         <Badge
                           variant="outline"
-                          className={`font-normal ${days.className}`}
+                          className={`shrink-0 whitespace-nowrap ${due.className}`}
                         >
-                          {days.label}
+                          {due.text}
                         </Badge>
                       </Link>
                     );

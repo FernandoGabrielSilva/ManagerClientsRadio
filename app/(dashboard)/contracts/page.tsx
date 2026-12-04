@@ -27,8 +27,8 @@ export default async function ContractsPage({
   const baseWhere = role === "admin" ? {} : { vendorId: userId };
   const where = { ...baseWhere, ...viewWhere };
   const [contracts, allContracts, clients] = await Promise.all([
-    prisma.contract.findMany({ where, include: { client: true, vendor: true }, orderBy: { endDate: "asc" } }),
-    prisma.contract.findMany({ where: baseWhere, include: { client: true, vendor: true }, orderBy: { endDate: "asc" } }),
+    prisma.contract.findMany({ where, include: { client: true, vendor: true, payments: { orderBy: { dueDate: "asc" } } }, orderBy: { endDate: "asc" } }),
+    prisma.contract.findMany({ where: baseWhere, include: { client: true, vendor: true, payments: { orderBy: { dueDate: "asc" } } }, orderBy: { endDate: "asc" } }),
     prisma.client.findMany({ where: { deletedAt: null, archivedAt: null }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
   ]);
   return (

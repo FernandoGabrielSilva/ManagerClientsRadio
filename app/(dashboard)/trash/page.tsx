@@ -16,7 +16,9 @@ export default async function TrashPage({
   const initialQuery = parseListQuery(await searchParams);
   const clientWhere = role === "admin" ? { deletedAt: { not: null } } : { OR: [{ userId }, { vendorId: userId }], deletedAt: { not: null } };
   const contractWhere = role === "admin" ? { deletedAt: { not: null } } : { vendorId: userId, deletedAt: { not: null } };
-  const reminderWhere = role === "admin" ? { deletedAt: { not: null } } : { userId, deletedAt: { not: null } };
+  const reminderWhere = role === "admin"
+    ? { deletedAt: { not: null }, type: { not: "payment" as const } }
+    : { userId, deletedAt: { not: null }, type: { not: "payment" as const } };
 
   const [clients, contracts, reminders] = await Promise.all([
     prisma.client.findMany({ where: clientWhere, include: { vendor: true }, orderBy: { name: "asc" } }),

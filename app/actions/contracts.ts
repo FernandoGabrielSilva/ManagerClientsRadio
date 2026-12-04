@@ -6,6 +6,173 @@ import { Prisma, type Contract } from "@/generated/prisma/client";
 import { contractSchema } from "@/lib/validators";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { buildContractPaymentDueDates } from "@/lib/contract-payments";
+import { createCalendarEvent, deleteCalendarEvent } from "@/lib/google-calendar";
+
+
+async function syncContractPayments(contract: { id: string; clientId: string; vendorId: string | null; startDate: Date; endDate: Date; paymentDay: number | null; paymentAmount: number | null; value: number | null }, ownerUserId: string) {
+  const amount = contract.value ?? contract.paymentAmount ?? null;
+  const dueDates = buildContractPaymentDueDates({
+    startDate: contract.startDate,
+    endDate: contract.endDate,
+    paymentDay: contract.paymentDay,
+    paymentAmount: contract.paymentAmount,
+  });
+
+  const existing = await prisma.contractPayment.findMany({
+    where: { contractId: contract.id },
+    select: { id: true, dueDate: true, paidAt: true },
+  });
+  const existingByKey = new Map(existing.map((p) => [new Date(p.dueDate).toISOString().slice(0, 10), p]));
+
+  for (const dueDate of dueDates) {
+    const key = dueDate.toISOString().slice(0, 10);
+    const found = existingByKey.get(key);
+    if (!found) {
+      await prisma.contractPayment.create({
+        data: {
+          contractId: contract.id,
+          userId: ownerUserId,
+          dueDate,
+          amount,
+        },
+      });
+    } else if (amount != null) {
+      await prisma.contractPayment.update({ where: { id: found.id }, data: { amount } });
+    }
+    existingByKey.delete(key);
+  }
+
+  // remove unpaid future/obsolete generated payments that are no longer in schedule
+  for (const leftover of existingByKey.values()) {
+    if (!leftover.paidAt) {
+      await prisma.contractPayment.delete({ where: { id: leftover.id } }).catch(() => null);
+    }
+  }
+
+  await syncContractPaymentEvents(contract.id, ownerUserId);
+}
+
+function dayKey(date: Date | string): string {
+  return new Date(date).toISOString().slice(0, 10);
+}
+
+async function syncContractPaymentEvents(contractId: string, userId: string) {
+  const contract = await prisma.contract.findUnique({
+    where: { id: contractId },
+    include: { client: { select: { name: true } }, payments: { orderBy: { dueDate: "asc" } } },
+  });
+  if (!contract) return;
+
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      googleCalendarConnected: true,
+      autoCreateEvents: true,
+      googleAccessToken: true,
+      googleRefreshToken: true,
+      googleCalendarId: true,
+    },
+  });
+  const calendarId = user?.googleCalendarId || "primary";
+  const canPush = Boolean(user?.googleCalendarConnected && user.autoCreateEvents && user.googleAccessToken);
+
+  async function pushToGoogle(event: { id: string; title: string; description: string | null; start: Date; allDay: boolean }) {
+    if (!canPush || !user?.googleAccessToken) return;
+    try {
+      const googleEventId = await createCalendarEvent(user.googleAccessToken, user.googleRefreshToken, calendarId, {
+        title: event.title,
+        description: event.description ?? undefined,
+        start: event.start,
+        allDay: event.allDay,
+      });
+      if (googleEventId) {
+        await prisma.event.update({ where: { id: event.id }, data: { googleEventId } });
+      }
+    } catch (error) {
+      console.error("google payment push error", error);
+    }
+  }
+
+  async function removeFromGoogle(googleEventId: string | null) {
+    if (!googleEventId || !user?.googleCalendarConnected || !user.googleAccessToken) return;
+    try {
+      await deleteCalendarEvent(user.googleAccessToken, user.googleRefreshToken, calendarId, googleEventId);
+    } catch (error) {
+      console.error("google payment delete error", error);
+    }
+  }
+
+  const contractLabel = contract.number ? `Contrato ${contract.number}` : "Contrato sem número";
+  const title = `Pagamento - ${contract.client.name} (${contractLabel})`;
+  const scheduleKeys = new Set(contract.payments.map((p) => dayKey(p.dueDate)));
+
+  // Pagamentos não geram mais lembretes; remove os antigos gerados automaticamente.
+  await prisma.reminder.deleteMany({
+    where: { userId, clientId: contract.clientId, type: "payment" },
+  });
+
+  const existingEvents = await prisma.event.findMany({
+    where: { userId, clientId: contract.clientId, type: "payment", title: { contains: contractLabel } },
+    orderBy: { start: "asc" },
+  });
+  const eventByKey = new Map(existingEvents.map((event) => [dayKey(event.start), event]));
+
+  for (const payment of contract.payments) {
+    const key = dayKey(payment.dueDate);
+    const existingEvent = eventByKey.get(key);
+    eventByKey.delete(key);
+
+    if (payment.paidAt) {
+      if (existingEvent) {
+        await removeFromGoogle(existingEvent.googleEventId);
+        await prisma.event.delete({ where: { id: existingEvent.id } }).catch(() => null);
+      }
+      continue;
+    }
+
+    const amountLabel = payment.amount != null
+      ? ` - R$ ${Number(payment.amount).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+      : "";
+    const description = `Vencimento do pagamento${amountLabel}.`;
+
+    if (existingEvent) {
+      const changed =
+        existingEvent.title !== title ||
+        existingEvent.description !== description ||
+        existingEvent.start.getTime() !== payment.dueDate.getTime();
+      if (changed) {
+        await removeFromGoogle(existingEvent.googleEventId);
+        const updated = await prisma.event.update({
+          where: { id: existingEvent.id },
+          data: { title, description, start: payment.dueDate, allDay: true, googleEventId: null },
+        });
+        await pushToGoogle(updated);
+      }
+    } else {
+      const created = await prisma.event.create({
+        data: {
+          userId,
+          clientId: contract.clientId,
+          title,
+          description,
+          start: payment.dueDate,
+          allDay: true,
+          type: "payment",
+        },
+      });
+      await pushToGoogle(created);
+    }
+  }
+
+  // Remove eventos de parcelas que saíram do cronograma.
+  for (const leftover of eventByKey.values()) {
+    if (!scheduleKeys.has(dayKey(leftover.start))) {
+      await removeFromGoogle(leftover.googleEventId);
+      await prisma.event.delete({ where: { id: leftover.id } }).catch(() => null);
+    }
+  }
+}
 
 export async function createContractAction(data: z.infer<typeof contractSchema>) {
   const session = await auth();
@@ -24,7 +191,7 @@ export async function createContractAction(data: z.infer<typeof contractSchema>)
     ? new Date(d.endDate)
     : new Date(startDate.getFullYear(), startDate.getMonth() + (d.durationMonths ?? 1), startDate.getDate());
   const days = Math.floor((endDate.getTime() - Date.now()) / 86400000);
-  await prisma.contract.create({
+  const created = await prisma.contract.create({
     data: {
       number: d.number?.trim() || null,
       clientId: d.clientId,
@@ -42,13 +209,21 @@ export async function createContractAction(data: z.infer<typeof contractSchema>)
       value: d.value ?? null,
       totalValue: d.totalValue ?? null,
       paymentInfo: d.paymentInfo ?? null,
+      paymentDay: d.paymentDay ?? null,
+      paymentMonths: d.paymentIndeterminate ? null : (d.paymentMonths ?? null),
+      paymentIndeterminate: d.paymentIndeterminate ?? false,
+      paymentAmount: d.paymentAmount ?? null,
+      paymentStartDate: d.paymentStartDate ? new Date(d.paymentStartDate) : startDate,
       status: days < 0 ? "expired" : days <= 30 ? "near_expiry" : "active",
       notes: d.notes ?? null,
     },
   });
+  await syncContractPayments(created, created.vendorId ?? userId);
   revalidatePath("/contracts");
+  revalidatePath(`/contracts/${created.id}`);
   revalidatePath("/dashboard");
-  return { success: true };
+  revalidatePath("/calendar");
+  return { success: true, id: created.id };
 }
 
 export async function updateContractAction(id: string, data: z.infer<typeof contractSchema>) {
@@ -68,7 +243,7 @@ export async function updateContractAction(id: string, data: z.infer<typeof cont
     ? new Date(d.endDate)
     : new Date(startDate.getFullYear(), startDate.getMonth() + (d.durationMonths ?? 1), startDate.getDate());
   const days = Math.floor((endDate.getTime() - Date.now()) / 86400000);
-  await prisma.contract.update({
+  const updated = await prisma.contract.update({
     where: { id },
     data: {
       number: d.number?.trim() || null,
@@ -86,13 +261,20 @@ export async function updateContractAction(id: string, data: z.infer<typeof cont
       value: d.value ?? null,
       totalValue: d.totalValue ?? null,
       paymentInfo: d.paymentInfo ?? null,
+      paymentDay: d.paymentDay ?? null,
+      paymentMonths: d.paymentIndeterminate ? null : (d.paymentMonths ?? null),
+      paymentIndeterminate: d.paymentIndeterminate ?? false,
+      paymentAmount: d.paymentAmount ?? null,
+      paymentStartDate: d.paymentStartDate ? new Date(d.paymentStartDate) : startDate,
       status: days < 0 ? "expired" : days <= 30 ? "near_expiry" : "active",
       notes: d.notes ?? null,
     },
   });
+  await syncContractPayments(updated, updated.vendorId ?? userId);
   revalidatePath("/contracts");
   revalidatePath(`/contracts/${id}`);
   revalidatePath("/dashboard");
+  revalidatePath("/calendar");
   return { success: true };
 }
 
@@ -350,4 +532,27 @@ export async function toggleContractConcludedAction(id: string) {
   revalidatePath(`/contracts/${id}`);
   revalidatePath("/dashboard");
   return { success: true, status: nextStatus };
+}
+
+export async function toggleContractPaymentPaidAction(paymentId: string, paid: boolean, paidLate = false) {
+  const session = await auth();
+  if (!session?.user?.id) throw new Error("Não autenticado");
+  const userId = session.user.id as string;
+  const role = (session.user as { role?: string }).role;
+  const payment = await prisma.contractPayment.findFirst({
+    where: { id: paymentId, ...(role === "admin" ? {} : { userId }) },
+    select: { id: true, contractId: true, userId: true },
+  });
+  if (!payment) return { error: "Pagamento não encontrado" };
+  await prisma.contractPayment.update({
+    where: { id: paymentId },
+    data: { paidAt: paid ? new Date() : null, paidLate: paid ? paidLate : false },
+  });
+  await syncContractPaymentEvents(payment.contractId, payment.userId);
+  revalidatePath("/contracts");
+  revalidatePath(`/contracts/${payment.contractId}`);
+  revalidatePath("/dashboard");
+  revalidatePath("/calendar");
+  revalidatePath("/reminders");
+  return { success: true };
 }

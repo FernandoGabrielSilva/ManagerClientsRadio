@@ -31,6 +31,7 @@ enum ReminderType {
   contact
   ad_change
   contract_expiry
+  payment
   custom
 }
 
@@ -38,6 +39,7 @@ enum EventType {
   video
   contact
   contract_expiry
+  payment
   custom
 }
 
@@ -198,19 +200,44 @@ model Contract {
   pdfData      Bytes?
   pdfName      String?
   notes        String?       @db.Text
+  paymentDay           Int?
+  paymentMonths        Int?
+  paymentIndeterminate Boolean   @default(false)
+  paymentAmount        Float?
+  paymentStartDate     DateTime?
   archivedAt   DateTime?
   deletedAt    DateTime?
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
-  client  Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  vendor  User?  @relation("ContractVendor", fields: [vendorId], references: [id], onDelete: SetNull)
+  client   Client            @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  vendor   User?             @relation("ContractVendor", fields: [vendorId], references: [id], onDelete: SetNull)
+  payments ContractPayment[]
 
   @@index([clientId])
   @@index([vendorId])
   @@index([endDate])
 }
 
+
+model ContractPayment {
+  id         String    @id @default(cuid())
+  contractId String
+  userId     String
+  dueDate    DateTime
+  amount     Float?
+  paidAt     DateTime?
+  paidLate   Boolean   @default(false)
+  notes      String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@unique([contractId, dueDate])
+  @@index([userId, dueDate])
+  @@index([contractId])
+}
 model ContactHistory {
   id        String   @id @default(cuid())
   clientId  String

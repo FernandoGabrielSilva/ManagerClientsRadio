@@ -14,17 +14,8 @@ import { ViewTabs } from "@/components/layout/view-tabs";
 import type { ListQuery } from "@/lib/list-query";
 import { buildQueryString } from "@/lib/list-query";
 import { matchesQuery, normalizeText } from "@/lib/search";
-import { differenceInDays } from "date-fns";
 import { diffDays, formatDateBR, normalizeHeader, renewalAlert, toDate, visualContractStatus } from "@/lib/spreadsheet";
-
-function normalizeStatusFilter(value: string): string | null {
-  const key = normalizeText(value).replace(/[\s_-]+/g, " ");
-  if (!key || key === "all" || key === "todos status" || key === "todas situacoes") return null;
-  if (key === "active" || key === "ativo") return "Ativo";
-  if (key === "near expiry" || key === "near" || key === "perto de vencer") return "Perto de Vencer";
-  if (key === "expired" || key === "vencido") return "Vencido";
-  return null;
-}
+import { canonicalContractStatus, resolveContractStatus, type ContractPaymentLike } from "@/lib/contract-status";
 
 export function ContractsToolbar({
   contracts,
@@ -47,13 +38,18 @@ export function ContractsToolbar({
 
   const filteredCount = useMemo(() => {
     if (!hasFilters) return contracts.length;
-    const wantedStatus = normalizeStatusFilter(initialQuery.status);
+    const wantedStatus = canonicalContractStatus(initialQuery.status);
     return contracts.filter((raw) => {
       const c = raw as Record<string, unknown>;
       const client = c.client as { name?: string | null } | null | undefined;
       const vendor = c.vendor as { name?: string | null } | null | undefined;
-      const days = c.endDate == null ? NaN : differenceInDays(new Date(c.endDate as string | Date), new Date());
-      const status = days < 0 ? "Vencido" : days <= 30 ? "Perto de Vencer" : "Ativo";
+      const status = c.endDate == null
+        ? null
+        : resolveContractStatus({
+            status: typeof c.status === "string" ? c.status : null,
+            endDate: c.endDate as string | Date,
+            payments: c.payments as ContractPaymentLike[] | undefined,
+          });
       if (!matchesQuery(initialQuery.q, [
         c.number,
         c.clientName,
