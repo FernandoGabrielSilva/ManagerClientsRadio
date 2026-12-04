@@ -144,6 +144,7 @@ Padrão-alvo (AlertDialog):
 - Página dedicada `/assistant` em `PageHeader` + grid `lg:grid-cols-[minmax(0,1fr)_18rem]`.
 - Widget `components/bot/bot-widget.tsx` montado no layout `(dashboard)`: botão circular fixo no canto inferior direito, painel `fixed` com minimizar e link para tela cheia; não aparece em `/assistant` nem quando `botWidgetEnabled` é falso.
 - Configuração na aba `Raysse Bot` de `/settings`: nome, preferências de resposta e exibição do widget, salvas por `updateBotSettingsAction`.
+- Limite de 50.000 caracteres por mensagem, definido em `lib/bot-limits.ts`; o contador aparece a partir de 80% do limite e o envio é bloqueado ao ultrapassar.
 - Sempre usar os componentes `Button`, `Textarea` e os tokens do design system; não criar um segundo chat independente.
 
 ## Empty states

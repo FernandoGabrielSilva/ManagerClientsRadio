@@ -7,10 +7,15 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { AiRequestError, createChatCompletion, getAiConfig, type ChatMessage } from "@/lib/ai";
 import { buildWorkspaceContext } from "@/lib/bot-context";
+import { BOT_MESSAGE_MAX_CHARS } from "@/lib/bot-limits";
 
 const messageSchema = z.object({
   role: z.enum(["user", "assistant"]),
-  content: z.string().trim().min(1, "Mensagem vazia").max(12000, "Mensagem muito longa"),
+  content: z
+    .string()
+    .trim()
+    .min(1, "Mensagem vazia")
+    .max(BOT_MESSAGE_MAX_CHARS, `Mensagem muito longa (máximo de ${BOT_MESSAGE_MAX_CHARS.toLocaleString("pt-BR")} caracteres)`),
 });
 
 const sendSchema = z.object({

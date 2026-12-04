@@ -10,6 +10,7 @@ import { Message, MessageContent } from "@/components/ui/message";
 import { MessageScroller } from "@/components/ui/message-scroller";
 import { MarkerContent } from "@/components/ui/marker";
 import { sendBotMessageAction } from "@/app/actions/bot";
+import { BOT_MESSAGE_MAX_CHARS } from "@/lib/bot-limits";
 import { cn } from "@/lib/utils";
 
 type ChatMessage = { role: "user" | "assistant"; content: string };
@@ -143,10 +144,18 @@ export function BotChat({
   }, [typing, messages]);
 
   const isBusy = sending || typing !== null;
+  const overLimit = input.length > BOT_MESSAGE_MAX_CHARS;
+  const showCount = input.length > BOT_MESSAGE_MAX_CHARS * 0.8;
 
   async function send(text: string) {
     const content = text.trim();
     if (!content || isBusy || !configured) return;
+    if (content.length > BOT_MESSAGE_MAX_CHARS) {
+      setError(
+        `Mensagem muito longa. O limite é de ${BOT_MESSAGE_MAX_CHARS.toLocaleString("pt-BR")} caracteres.`,
+      );
+      return;
+    }
     const next = [...messages, { role: "user" as const, content }];
     setMessages(next);
     setInput("");
@@ -284,25 +293,40 @@ export function BotChat({
         <label htmlFor={inputId} className="sr-only">
           Mensagem para {botName}
         </label>
-        <Textarea
-          id={inputId}
-          value={input}
-          onChange={(event) => setInput(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
-              event.preventDefault();
-              void send(input);
-            }
-          }}
-          rows={1}
-          placeholder={configured ? "Escreva sua pergunta..." : "IA não configurada"}
-          disabled={!configured || isBusy}
-          className="min-h-11 max-h-32 resize-none bg-background"
-        />
+        <div className="min-w-0 flex-1">
+          <Textarea
+            id={inputId}
+            value={input}
+            onChange={(event) => setInput(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                void send(input);
+              }
+            }}
+            rows={1}
+            placeholder={configured ? "Escreva sua pergunta..." : "IA não configurada"}
+            disabled={!configured || isBusy}
+            aria-describedby={showCount ? `${inputId}-count` : undefined}
+            className="w-full min-h-11 max-h-32 resize-none bg-background"
+          />
+          {showCount && (
+            <p
+              id={`${inputId}-count`}
+              className={cn(
+                "mt-1 text-right text-xs",
+                overLimit ? "text-destructive" : "text-muted-foreground",
+              )}
+            >
+              {input.length.toLocaleString("pt-BR")} /{" "}
+              {BOT_MESSAGE_MAX_CHARS.toLocaleString("pt-BR")} caracteres
+            </p>
+          )}
+        </div>
         <Button
           type="submit"
           size="icon"
-          disabled={!configured || isBusy || !input.trim()}
+          disabled={!configured || isBusy || !input.trim() || overLimit}
           aria-label="Enviar mensagem"
         >
           {isBusy ? (
