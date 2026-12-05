@@ -42,7 +42,6 @@ export function ContractForm({ clients: initialClients, contract, onSuccess, onC
           sellerName: c.sellerName ?? "",
           program: c.program ?? "",
           startDate: c.startDate ? new Date(c.startDate).toLocaleDateString("pt-BR", { timeZone: "UTC" }) : new Date().toLocaleDateString("pt-BR"),
-          durationMonths: c.durationMonths ?? 3,
           endDate: c.endDate ? new Date(c.endDate).toLocaleDateString("pt-BR", { timeZone: "UTC" }) : "",
           mediaType: c.mediaType ?? "Spot 30s",
           insertionsPerDay: c.insertionsPerDay ?? null,
@@ -56,19 +55,22 @@ export function ContractForm({ clients: initialClients, contract, onSuccess, onC
           paymentMonths: c.paymentMonths ?? null,
           paymentIndeterminate: c.paymentIndeterminate ?? false,
           paymentAmount: c.paymentAmount ?? null,
-          paymentStartDate: c.paymentStartDate ? new Date(c.paymentStartDate).toISOString().slice(0,10) : "",
+          paymentStartDate: c.paymentStartDate
+            ? new Date(c.paymentStartDate).toLocaleDateString("pt-BR", { timeZone: "UTC" })
+            : c.startDate
+              ? new Date(c.startDate).toLocaleDateString("pt-BR", { timeZone: "UTC" })
+              : new Date().toLocaleDateString("pt-BR"),
         }
       : {
           mediaType: "Spot 30s",
           startDate: new Date().toLocaleDateString("pt-BR"),
-          durationMonths: 3,
           endDate: "",
           sellerName: "",
           paymentIndeterminate: false,
           paymentDay: null,
           paymentMonths: null,
           paymentAmount: null,
-          paymentStartDate: "",
+          paymentStartDate: new Date().toLocaleDateString("pt-BR"),
         },
   });
 
@@ -87,7 +89,7 @@ export function ContractForm({ clients: initialClients, contract, onSuccess, onC
       paymentDay: values.paymentDay && !Number.isNaN(values.paymentDay) ? values.paymentDay : null,
       paymentMonths: values.paymentMonths && !Number.isNaN(values.paymentMonths) ? values.paymentMonths : null,
       paymentAmount: values.paymentAmount && !Number.isNaN(values.paymentAmount) ? values.paymentAmount : null,
-      paymentStartDate: values.paymentStartDate || null,
+      paymentStartDate: brToIsoDate(values.paymentStartDate) || null,
       paymentIndeterminate: !!values.paymentIndeterminate,
     };
     const res = contract
@@ -131,8 +133,29 @@ export function ContractForm({ clients: initialClients, contract, onSuccess, onC
           <Input id="program" {...register("program")} placeholder="Ex: Institucional / Ofertas" />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="durationMonths">Duração (meses)</Label>
-          <Input id="durationMonths" type="number" min={0} {...register("durationMonths", { setValueAs: (v) => v === "" || v === null || Number.isNaN(Number(v)) ? null : Number(v) })} />
+          <Label htmlFor="startDate">Data de Início do Contrato *</Label>
+          <Controller
+            control={control}
+            name="startDate"
+            render={({ field }) => (
+              <Input
+                id="startDate"
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={10}
+                placeholder="DD/MM/AAAA"
+                aria-invalid={!!errors.startDate}
+                aria-describedby={errors.startDate ? "startDate-error" : undefined}
+                name={field.name}
+                value={field.value ?? ""}
+                onChange={(e) => field.onChange(maskDateBR(e.target.value))}
+                onBlur={field.onBlur}
+                ref={field.ref}
+              />
+            )}
+          />
+          {errors.startDate && <p id="startDate-error" role="alert" className="text-sm text-destructive">{errors.startDate.message}</p>}
         </div>
         <div className="space-y-2">
           <Label htmlFor="mediaType">Tipo de Mídia *</Label>
@@ -175,24 +198,22 @@ export function ContractForm({ clients: initialClients, contract, onSuccess, onC
       <div className="space-y-4 rounded-lg border p-4">
         <div>
           <h3 className="text-sm font-medium">Pagamentos do contrato</h3>
-          <p className="text-xs text-muted-foreground">Os meses de pagamento são gerados com base na data de início, data de término e valor mensal.</p>
+          <p className="text-xs text-muted-foreground">As parcelas mensais são geradas com base na data de início do pagamento, data de término e valor mensal.</p>
         </div>
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-2">
-            <Label htmlFor="startDate">Data de Início *</Label>
+            <Label htmlFor="paymentStartDate">Data de Início do Pagamento</Label>
             <Controller
               control={control}
-              name="startDate"
+              name="paymentStartDate"
               render={({ field }) => (
                 <Input
-                  id="startDate"
+                  id="paymentStartDate"
                   type="text"
                   inputMode="numeric"
                   autoComplete="off"
                   maxLength={10}
                   placeholder="DD/MM/AAAA"
-                  aria-invalid={!!errors.startDate}
-                  aria-describedby={errors.startDate ? "startDate-error" : undefined}
                   name={field.name}
                   value={field.value ?? ""}
                   onChange={(e) => field.onChange(maskDateBR(e.target.value))}
@@ -201,7 +222,7 @@ export function ContractForm({ clients: initialClients, contract, onSuccess, onC
                 />
               )}
             />
-            {errors.startDate && <p id="startDate-error" role="alert" className="text-sm text-destructive">{errors.startDate.message}</p>}
+            <p className="text-xs text-muted-foreground">Deixe em branco para usar a data de início do contrato.</p>
           </div>
           <div className="space-y-2">
             <Label htmlFor="endDate">Data de Término</Label>
@@ -224,7 +245,7 @@ export function ContractForm({ clients: initialClients, contract, onSuccess, onC
                 />
               )}
             />
-            <p className="text-xs text-muted-foreground">Deixe em branco para calcular pela duração.</p>
+            <p className="text-xs text-muted-foreground">Deixe em branco para calcular 12 meses a partir do início do pagamento.</p>
           </div>
           <div className="space-y-2">
             <Label htmlFor="value">Valor Mensal (R$)</Label>

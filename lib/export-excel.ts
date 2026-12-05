@@ -15,18 +15,25 @@ type CellStyle = {
 
 const COLORS = {
   navy: "1F4E78",
-  subtitleBg: "D9E1F2",
+  primary: "3B82F6",
+  primaryLight: "60A5FA",
+  subtitleBg: "F8FAFC",
   subtitleText: "1F4E78",
-  grid: "D9D9D9",
-  bodyText: "1F3A52",
+  grid: "E5E7EB",
+  bodyText: "374151",
+  border: "D1D5DB",
+  success: "10B981",
+  warning: "F59E0B",
+  destructive: "EF4444",
   white: "FFFFFF",
+  infoBg: "E2E8F0",
 };
 
 const thinBorder = {
-  top: { style: "thin", color: { rgb: COLORS.grid } },
-  bottom: { style: "thin", color: { rgb: COLORS.grid } },
-  left: { style: "thin", color: { rgb: COLORS.grid } },
-  right: { style: "thin", color: { rgb: COLORS.grid } },
+  top: { style: "thin", color: { rgb: COLORS.border } },
+  bottom: { style: "thin", color: { rgb: COLORS.border } },
+  left: { style: "thin", color: { rgb: COLORS.border } },
+  right: { style: "thin", color: { rgb: COLORS.border } },
 };
 
 type StyledCell = Omit<XLSX.CellObject, "s" | "z"> & { s?: CellStyle; z?: string };
@@ -117,7 +124,6 @@ export type StyledSheetSpec = {
   subtitle?: string;
 };
 
-
 function statusFill(header: string, value: unknown): { fill: CellStyle["fill"]; fontColor?: string } | null {
   const h = header.toLowerCase();
   const text = String(value ?? "").trim().toLowerCase();
@@ -125,13 +131,13 @@ function statusFill(header: string, value: unknown): { fill: CellStyle["fill"]; 
   const isStatusCol = h.includes("status") || h.includes("alerta") || h.includes("prazo");
   if (!isStatusCol) return null;
   if (text.includes("vencido") || text.includes("cancel") || text.includes("atrasado")) {
-    return { fill: { patternType: "solid", fgColor: { rgb: "FFC7CE" }, bgColor: { rgb: "FFC7CE" } }, fontColor: "9C0006" };
+    return { fill: { patternType: "solid", fgColor: { rgb: "EF4444" }, bgColor: { rgb: "FEE2E2" } }, fontColor: "991B1B" };
   }
   if (text.includes("perto") || text.includes("alerta") || text.includes("em ") || text.includes("hoje")) {
-    return { fill: { patternType: "solid", fgColor: { rgb: "FFEB9C" }, bgColor: { rgb: "FFEB9C" } }, fontColor: "9C6500" };
+    return { fill: { patternType: "solid", fgColor: { rgb: "F59E0B" }, bgColor: { rgb: "FFFBEB" } }, fontColor: "92400E" };
   }
   if (text.includes("ativo") || text.includes("vigente") || text.includes("fechado") || text.includes("contrato")) {
-    return { fill: { patternType: "solid", fgColor: { rgb: "C6EFCE" }, bgColor: { rgb: "C6EFCE" } }, fontColor: "006100" };
+    return { fill: { patternType: "solid", fgColor: { rgb: "059669" }, bgColor: { rgb: "D1FAE5" } }, fontColor: "047857" };
   }
   return null;
 }
@@ -149,25 +155,32 @@ export function buildStyledSheet(opts: StyledSheetSpec): XLSX.WorkSheet {
   const ws: XLSX.WorkSheet = {};
   const formats = headers.map((h, i) => detectColumnFormat(h, rows.map((r) => r[i])));
 
+  // Title row (row 0)
+  setCell(ws, 0, 0, title, {
+    font: { bold: true, color: { rgb: COLORS.white }, sz: 16, name: "Inter" },
+    fill: { patternType: "solid", fgColor: { rgb: COLORS.navy }, bgColor: { rgb: COLORS.navy } },
+    alignment: { horizontal: "left", vertical: "center", wrapText: true },
+  });
+
+  // Subtitle row (row 1)
+  setCell(ws, 1, 0, subtitle, {
+    font: { italic: true, color: { rgb: COLORS.subtitleText }, sz: 10, name: "Inter" },
+    fill: { patternType: "solid", fgColor: { rgb: COLORS.subtitleBg }, bgColor: { rgb: COLORS.subtitleBg } },
+    alignment: { horizontal: "left", vertical: "center", wrapText: true },
+  });
+
+  // Empty decorative row (row 2)
+  setCell(ws, 2, 0, "", {
+    font: { sz: 10, name: "Inter", color: { rgb: COLORS.bodyText } },
+    fill: { patternType: "solid", fgColor: { rgb: COLORS.white }, bgColor: { rgb: COLORS.white } },
+    alignment: { vertical: "center" },
+  });
+
+  // Headers row (row 3)
   for (let c = 0; c < colCount; c++) {
-    setCell(ws, 0, c, c === 0 ? title : "", {
-      font: { bold: true, color: { rgb: COLORS.white }, sz: 14, name: "Calibri" },
-      fill: { patternType: "solid", fgColor: { rgb: COLORS.navy }, bgColor: { rgb: COLORS.navy } },
-      alignment: { horizontal: "left", vertical: "center", wrapText: true },
-    });
-    setCell(ws, 1, c, c === 0 ? subtitle : "", {
-      font: { italic: true, color: { rgb: "404040" }, sz: 10, name: "Calibri" },
-      fill: { patternType: "solid", fgColor: { rgb: COLORS.subtitleBg }, bgColor: { rgb: COLORS.subtitleBg } },
-      alignment: { horizontal: "left", vertical: "center", wrapText: true },
-    });
-    setCell(ws, 2, c, "", {
-      font: { sz: 10, name: "Calibri", color: { rgb: COLORS.bodyText } },
-      fill: { patternType: "solid", fgColor: { rgb: COLORS.white }, bgColor: { rgb: COLORS.white } },
-      alignment: { vertical: "center" },
-    });
     setCell(ws, headerRow, c, headers[c], {
-      font: { bold: true, color: { rgb: COLORS.white }, sz: 11, name: "Calibri" },
-      fill: { patternType: "solid", fgColor: { rgb: "2F75B5" }, bgColor: { rgb: "2F75B5" } },
+      font: { bold: true, color: { rgb: COLORS.white }, sz: 11, name: "Inter" },
+      fill: { patternType: "solid", fgColor: { rgb: COLORS.primary }, bgColor: { rgb: COLORS.primary } },
       alignment: { horizontal: "center", vertical: "center", wrapText: true },
       border: thinBorder,
     });
@@ -180,10 +193,10 @@ export function buildStyledSheet(opts: StyledSheetSpec): XLSX.WorkSheet {
       const raw = row[c];
       const fmt = formats[c];
       let value: unknown = raw == null ? "" : raw;
-      const zebra = i % 2 === 1 ? "F2F7FB" : "FFFFFF";
+      const zebra = i % 2 === 1 ? "F8FAFC" : "FFFFFF";
       const align = fmt.kind === "text" ? "left" : "center";
       const style: CellStyle = {
-        font: { sz: 10, name: "Calibri", color: { rgb: COLORS.bodyText } },
+        font: { sz: 10, name: "Inter", color: { rgb: COLORS.bodyText } },
         fill: { patternType: "solid", fgColor: { rgb: zebra }, bgColor: { rgb: zebra } },
         alignment: { horizontal: align as "left" | "center" | "right", vertical: "center", wrapText: true },
         border: thinBorder,
@@ -212,14 +225,6 @@ export function buildStyledSheet(opts: StyledSheetSpec): XLSX.WorkSheet {
         style.font = { ...(style.font ?? {}), color: { rgb: sf.fontColor ?? COLORS.bodyText }, bold: true };
       }
       setCell(ws, r, c, value, style);
-      const addr2 = XLSX.utils.encode_cell({ r, c });
-      const cellObj = ws[addr2] as StyledCell | undefined;
-      const headerLower = String(headers[c] ?? "").toLowerCase();
-      if (cellObj && value && (headerLower.includes("e-mail") || headerLower.includes("email") || headerLower.includes("site"))) {
-        const url = headerLower.includes("site") ? String(value) : `mailto:${value}`;
-        cellObj.l = { Target: url, Tooltip: String(value) };
-        if (cellObj.s) cellObj.s.font = { ...(cellObj.s.font ?? {}), color: { rgb: "0563C1" }, underline: true };
-      }
     }
   });
 
@@ -234,10 +239,10 @@ export function buildStyledSheet(opts: StyledSheetSpec): XLSX.WorkSheet {
     : headers.map((h) => Math.min(Math.max(String(h).length + 4, 14), 42))
   ).map((w) => ({ wch: w }));
   ws["!rows"] = [
-    { hpt: 33.75 },
-    { hpt: 21.75 },
+    { hpt: 30 },
+    { hpt: 20 },
     { hpt: 8 },
-    { hpt: 27.75 },
+    { hpt: 25 },
   ];
   (ws as XLSX.WorkSheet & { "!freeze"?: unknown })["!freeze"] = { xSplit: 0, ySplit: 4, topLeftCell: "A5", activePane: "bottomLeft", state: "frozen" };
   ws["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: headerRow, c: 0 }, e: { r: headerRow, c: colCount - 1 } }) };

@@ -340,26 +340,6 @@ export function readSheet(sheets: SheetMatrices, token: string, expected: string
   return matrixToObjects(matrix, headerRow);
 }
 
-function readTableUntilBlank(sheets: SheetMatrices, token: string, expected: string[]): Record<string, unknown>[] {
-  const matrix = findSheet(sheets, token);
-  if (!matrix) return [];
-  const headerRow = findHeaderRow(matrix, expected);
-  if (headerRow < 0) return [];
-  const headers = (matrix[headerRow] ?? []).slice(0, IMPORT_LIMITS.maxColsPerRow).map((header) => toText(header) ?? "");
-  const rows: Record<string, unknown>[] = [];
-  for (let i = headerRow + 1; i < matrix.length && rows.length < IMPORT_LIMITS.maxRowsPerSheet; i++) {
-    const row = Array.isArray(matrix[i]) ? matrix[i].slice(0, IMPORT_LIMITS.maxColsPerRow) : [];
-    const firstValue = row[0];
-    if (firstValue == null || String(firstValue).trim() === "") break;
-    const record: Record<string, unknown> = {};
-    headers.forEach((header, index) => {
-      if (header) record[header] = clampCellText(row[index] ?? null);
-    });
-    if (Object.values(record).some((value) => value != null && String(value).trim() !== "")) rows.push(record);
-  }
-  return rows;
-}
-
 function cell(row: Record<string, unknown>, ...names: string[]): unknown {
   const map = new Map<string, unknown>();
   for (const [key, value] of Object.entries(row)) map.set(normalizeHeader(key), value);
@@ -388,12 +368,14 @@ export type ParsedClient = {
   videoWeekday: number;
   videoMonthDay: number | null;
   lastContactAt: Date | null;
+  nextContactAt: Date | null;
   nextAction: string | null;
   contactFrequencyDays: number;
   nextActionDate: Date | null;
   commercialStatus: string | null;
   contactType: string | null;
   contractValue: number | null;
+  contractTotalValue: number | null;
   notes: string | null;
   contractStatus: ClientContractStatus;
 };
@@ -404,8 +386,13 @@ export type ParsedContract = {
   sellerName: string | null;
   program: string | null;
   startDate: Date;
+  /** Início calculado porque a planilha não trazia a data de início. */
+  startDateInferred?: boolean;
   durationMonths: number | null;
   endDate: Date;
+  /** Término calculado porque a planilha não trazia data nem duração. */
+  endDateInferred?: boolean;
+  paymentStartDate: Date | null;
   mediaType: string;
   insertionsPerDay: number | null;
   insertionsPerMonth: number | null;
@@ -466,250 +453,585 @@ function latestDate(a: Date | null, b: Date | null): Date | null {
   return a.getTime() >= b.getTime() ? a : b;
 }
 
-function buildClientFromCadastro(row: Record<string, unknown>): ParsedClient | null {
-  const name = toText(cell(row, "Nome Fantasia / Cliente", "Cliente / Anunciante", "Razão Social"));
+type SectionKind = "client" | "contract" | "event" | "unknown";
+
+type TableSection = {
+  sheet: string;
+  headerRow: number;
+  kind: SectionKind;
+  labels: string[];
+  records: Record<string, unknown>[];
+};
+
+const KNOWN_HEADER_SETS: { kind: SectionKind; headers: string[] }[] = [
+  { kind: "event", headers: CALENDAR_HEADERS },
+  { kind: "contract", headers: CONTRACT_HEADERS },
+  { kind: "contract", headers: DASHBOARD_CONTRACT_HEADERS },
+  { kind: "client", headers: CLIENT_HEADERS },
+  { kind: "client", headers: PROSPECTION_HEADERS },
+  { kind: "client", headers: DASHBOARD_CLIENT_HEADERS },
+];
+
+function rowHeaderScore(row: unknown[], expected: string[]): number {
+  const cells = row
+    .slice(0, IMPORT_LIMITS.maxColsPerRow)
+    .map((value) => normalizeHeader(value));
+  const wanted = expected.map((header) => normalizeHeader(header));
+  return wanted.filter((header) => cells.includes(header)).length;
+}
+
+function looksLikeHeaderRow(row: unknown[]): boolean {
+  return KNOWN_HEADER_SETS.some(
+    ({ headers }) => rowHeaderScore(row, headers) >= Math.min(3, headers.length),
+  );
+}
+
+function knownSectionKind(row: unknown[]): SectionKind | null {
+  for (const { kind, headers } of KNOWN_HEADER_SETS) {
+    if (rowHeaderScore(row, headers) >= Math.min(3, headers.length)) return kind;
+  }
+  return null;
+}
+
+function rowTexts(row: unknown[]): string[] {
+  return row.map((value) => toText(value) ?? "");
+}
+
+function looksLikeSectionTitle(row: unknown[]): boolean {
+  const filled = rowTexts(row).filter(Boolean);
+  if (filled.length !== 1) return false;
+  const text = normalizeHeader(filled[0]);
+  return [
+    "visita",
+    "retorno",
+    "alerta",
+    "renovacao",
+    "contrato",
+    "cliente",
+    "prospeccao",
+    "dashboard",
+    "lembrete",
+    "calendario",
+  ].some((token) => text.includes(token));
+}
+
+function hasLabel(labels: string[], tokens: string[]): boolean {
+  return labels.some((label) => tokens.some((token) => label.includes(token)));
+}
+
+function inferSectionKind(labels: string[]): SectionKind {
+  const text = labels.map((label) => normalizeHeader(label));
+  const hasName = hasLabel(text, ["cliente", "nome", "razao social", "anunciante"]);
+  if (!hasName) return "unknown";
+
+  const eventScore = ["data agendada", "compromisso", "agenda", "semana"].filter(
+    (token) => hasLabel(text, [token]),
+  ).length;
+  if (eventScore >= 2) return "event";
+
+  const contractScore = [
+    "contrato",
+    "pi",
+    "termino",
+    "vigencia",
+    "renovacao",
+    "formato midia",
+    "insercoes",
+    "veiculacao",
+    "valor mensal",
+    "valor total",
+    "dias restantes",
+    "faixa de alerta",
+  ].filter((token) => hasLabel(text, [token])).length;
+  if (contractScore >= 2) return "contract";
+
+  const clientScore = [
+    "contato",
+    "decisor",
+    "whatsapp",
+    "telefone",
+    "vendedor",
+    "situacao",
+    "proxima acao",
+    "email",
+    "cnpj",
+    "endereco",
+    "historico",
+  ].filter((token) => hasLabel(text, [token])).length;
+  return clientScore >= 1 ? "client" : "unknown";
+}
+
+function readSectionRecords(
+  matrix: Matrix,
+  headerRow: number,
+  headers: string[],
+): Record<string, unknown>[] {
+  const records: Record<string, unknown>[] = [];
+  let blankStreak = 0;
+  for (
+    let i = headerRow + 1;
+    i < matrix.length && records.length < IMPORT_LIMITS.maxRowsPerSheet;
+    i++
+  ) {
+    const row = Array.isArray(matrix[i])
+      ? matrix[i].slice(0, IMPORT_LIMITS.maxColsPerRow)
+      : [];
+    if (!row.some((value) => toText(value))) {
+      blankStreak += 1;
+      if (blankStreak >= 2) break;
+      continue;
+    }
+    blankStreak = 0;
+    if (looksLikeHeaderRow(row) || looksLikeSectionTitle(row)) break;
+    const record: Record<string, unknown> = {};
+    headers.forEach((header, index) => {
+      if (header) record[header] = clampCellText(row[index] ?? null);
+    });
+    if (
+      Object.values(record).some(
+        (value) => value != null && String(value).trim() !== "",
+      )
+    ) {
+      records.push(record);
+    }
+  }
+  return records;
+}
+
+const sectionCache = new WeakMap<SheetMatrices, TableSection[]>();
+
+function getSections(sheets: SheetMatrices): TableSection[] {
+  const cached = sectionCache.get(sheets);
+  if (cached) return cached;
+
+  const sections: TableSection[] = [];
+  for (const [sheet, matrix] of Object.entries(sheets)) {
+    if (!Array.isArray(matrix)) continue;
+    for (let i = 0; i < matrix.length; i++) {
+      const row = Array.isArray(matrix[i]) ? matrix[i] : [];
+      const labels = rowTexts(row).slice(0, IMPORT_LIMITS.maxColsPerRow);
+      if (labels.filter(Boolean).length < 2) continue;
+      const kind = knownSectionKind(row) ?? inferSectionKind(labels);
+      if (kind === "unknown") continue;
+      const records = readSectionRecords(matrix, i, labels);
+      if (records.length === 0) continue;
+      sections.push({ sheet, headerRow: i, kind, labels, records });
+    }
+  }
+
+  sectionCache.set(sheets, sections);
+  return sections;
+}
+
+/** Linhas brutas de todas as seções identificadas como clientes. */
+export function collectClientRecords(
+  sheets: SheetMatrices,
+): Record<string, unknown>[] {
+  return getSections(sheets)
+    .filter((section) => section.kind === "client")
+    .flatMap((section) => section.records);
+}
+
+/** Linhas brutas de todas as seções identificadas como contratos. */
+export function collectContractRecords(
+  sheets: SheetMatrices,
+): Record<string, unknown>[] {
+  return getSections(sheets)
+    .filter((section) => section.kind === "contract")
+    .flatMap((section) => section.records);
+}
+
+/** Linhas brutas de todas as seções identificadas como agenda/eventos. */
+export function collectEventRecords(
+  sheets: SheetMatrices,
+): Record<string, unknown>[] {
+  return getSections(sheets)
+    .filter((section) => section.kind === "event")
+    .flatMap((section) => section.records);
+}
+
+function buildClientFromAnyRow(row: Record<string, unknown>): ParsedClient | null {
+  const name = toText(
+    cell(
+      row,
+      "Nome Fantasia / Cliente",
+      "Cliente / Anunciante",
+      "Razão Social",
+      "Cliente",
+      "Nome",
+    ),
+  );
   if (!name) return null;
-  const commercialStatus = toText(cell(row, "Situação Comercial"));
+  const commercialStatus = toText(cell(row, "Situação Comercial", "Situação"));
   return {
     name,
     legalName: toText(cell(row, "Razão Social")),
-    tradeName: toText(cell(row, "Nome Fantasia / Cliente")) ?? name,
-    cnpj: toText(cell(row, "CNPJ / CPF")),
-    address: toText(cell(row, "Endereço Completo")),
-    phone: toText(cell(row, "Telefone / WhatsApp")),
-    email: toText(cell(row, "E-mail")),
-    contactName: toText(cell(row, "Contato Responsável")),
-    contactRole: toText(cell(row, "Cargo / Setor")),
-    responsible: toText(cell(row, "Vendedor / Representante")),
-    offeredMediaType: null,
+    tradeName: toText(cell(row, "Nome Fantasia / Cliente", "Nome Fantasia")) ?? name,
+    cnpj: toText(cell(row, "CNPJ / CPF", "CNPJ", "CPF")),
+    address: toText(cell(row, "Endereço Completo", "Endereço")),
+    phone: toText(
+      cell(row, "Telefone / WhatsApp", "WhatsApp", "Telefone", "Contato / WhatsApp"),
+    ),
+    email: toText(cell(row, "E-mail", "Email")),
+    contactName: toText(
+      cell(row, "Contato Responsável", "Contato / Decisor", "Contato"),
+    ),
+    contactRole: toText(cell(row, "Cargo / Setor", "Cargo")),
+    responsible: toText(
+      cell(row, "Vendedor / Representante", "Responsável", "Vendedor"),
+    ),
+    offeredMediaType: toText(
+      cell(row, "Tipo de Mídia Ofertada", "Formato Mídia", "Tipo de Mídia"),
+    ),
     videoFrequency: videoFrequencyFromValue(cell(row, "Frequência Vídeo")),
     videoWeekday: videoWeekdayFromValue(cell(row, "Dias Vídeo")),
     videoMonthDay: videoMonthDayFromValue(cell(row, "Dia Vídeo Mensal")),
-    lastContactAt: toDate(cell(row, "Data Último Contato")),
-    nextAction: toText(cell(row, "Próxima Ação")),
+    lastContactAt: toDate(cell(row, "Data Último Contato", "Último Contato")),
+    nextContactAt: toDate(
+      cell(row, "Data Próximo Contato", "Próximo Contato", "Data do Próximo Contato"),
+    ),
+    nextAction: toText(cell(row, "Próxima Ação", "Ação Recomendada")),
     contactFrequencyDays: toInt(cell(row, "Prazo Retorno (Dias)")) ?? 14,
-    nextActionDate: toDate(cell(row, "Data Próximo Retorno (Auto)")),
+    nextActionDate: toDate(
+      cell(row, "Data Próximo Retorno (Auto)", "Data Próxima Ação", "Data Agendada"),
+    ),
     commercialStatus,
-    contactType: null,
-    contractValue: null,
-    notes: toText(cell(row, "Histórico de Contatos / Detalhes do PI")),
+    contactType: toText(cell(row, "Tipo de Contato", "Tipo de Compromisso")),
+    contractValue: toNumber(
+      cell(
+        row,
+        "Valor Proposto (R$)",
+        "Valor Proposto",
+        "Valor Mensal (R$)",
+        "Valor Mensal",
+      ),
+    ),
+    contractTotalValue: toNumber(
+      cell(
+        row,
+        "Valor Total / Valor Bruto",
+        "Valor Total",
+        "Valor Bruto",
+        "Valor Total do Contrato",
+      ),
+    ),
+    notes: toText(
+      cell(
+        row,
+        "Histórico de Contatos / Detalhes do PI",
+        "Histórico / Observações",
+        "Histórico / Resumo da Visita",
+        "Histórico / Detalhes",
+        "Histórico",
+        "Observações",
+      ),
+    ),
     contractStatus: deriveContractStatus(commercialStatus),
   };
 }
 
-function buildClientFromProspection(row: Record<string, unknown>): ParsedClient | null {
-  const name = toText(cell(row, "Cliente / Anunciante", "Nome Fantasia / Cliente"));
-  if (!name) return null;
-  const commercialStatus = toText(cell(row, "Situação Comercial"));
+function mergeClientRecords(
+  existing: ParsedClient,
+  incoming: ParsedClient,
+): ParsedClient {
   return {
-    name,
-    legalName: null,
-    tradeName: name,
-    cnpj: null,
-    address: null,
-    phone: toText(cell(row, "WhatsApp", "Telefone / WhatsApp")),
-    email: null,
-    contactName: toText(cell(row, "Contato / Decisor")),
-    contactRole: null,
-    responsible: toText(cell(row, "Responsável", "Vendedor / Representante")),
-    offeredMediaType: toText(cell(row, "Tipo de Mídia Ofertada")),
-    videoFrequency: videoFrequencyFromValue(cell(row, "Frequência Vídeo")),
-    videoWeekday: videoWeekdayFromValue(cell(row, "Dias Vídeo")),
-    videoMonthDay: videoMonthDayFromValue(cell(row, "Dia Vídeo Mensal")),
-    lastContactAt: toDate(cell(row, "Último Contato", "Data Último Contato")),
-    nextAction: toText(cell(row, "Próxima Ação")),
-    contactFrequencyDays: toInt(cell(row, "Prazo Retorno (Dias)")) ?? 14,
-    nextActionDate: toDate(cell(row, "Data Próxima Ação", "Data Próximo Retorno (Auto)")),
-    commercialStatus,
-    contactType: toText(cell(row, "Tipo de Contato")),
-    contractValue: toNumber(cell(row, "Valor Proposto (R$)")),
-    notes: toText(cell(row, "Histórico / Observações")),
-    contractStatus: deriveContractStatus(commercialStatus),
+    ...existing,
+    legalName: existing.legalName ?? incoming.legalName,
+    tradeName: existing.tradeName ?? incoming.tradeName,
+    cnpj: existing.cnpj ?? incoming.cnpj,
+    address: existing.address ?? incoming.address,
+    phone: existing.phone ?? incoming.phone,
+    email: existing.email ?? incoming.email,
+    contactName: existing.contactName ?? incoming.contactName,
+    contactRole: existing.contactRole ?? incoming.contactRole,
+    responsible: existing.responsible ?? incoming.responsible,
+    offeredMediaType: existing.offeredMediaType ?? incoming.offeredMediaType,
+    videoFrequency:
+      incoming.videoFrequency === "monthly" ? "monthly" : existing.videoFrequency,
+    videoWeekday: existing.videoWeekday || incoming.videoWeekday,
+    videoMonthDay: existing.videoMonthDay ?? incoming.videoMonthDay,
+    lastContactAt: latestDate(existing.lastContactAt, incoming.lastContactAt),
+    nextContactAt: latestDate(existing.nextContactAt, incoming.nextContactAt),
+    nextAction: existing.nextAction ?? incoming.nextAction,
+    nextActionDate: latestDate(existing.nextActionDate, incoming.nextActionDate),
+    commercialStatus: existing.commercialStatus ?? incoming.commercialStatus,
+    contactType: existing.contactType ?? incoming.contactType,
+    contractValue: existing.contractValue ?? incoming.contractValue,
+    contractTotalValue:
+      existing.contractTotalValue ?? incoming.contractTotalValue,
+    notes: joinNotes(existing.notes, incoming.notes),
+    contractStatus: deriveContractStatus(
+      existing.commercialStatus ?? incoming.commercialStatus,
+    ),
   };
-}
-
-function mergeClients(cadastro: ParsedClient, prospection: ParsedClient | undefined): ParsedClient {
-  if (!prospection) return cadastro;
-  return {
-    ...cadastro,
-    phone: cadastro.phone ?? prospection.phone,
-    contactName: cadastro.contactName ?? prospection.contactName,
-    responsible: cadastro.responsible ?? prospection.responsible,
-    offeredMediaType: cadastro.offeredMediaType ?? prospection.offeredMediaType,
-    videoFrequency: cadastro.videoFrequency,
-    videoWeekday: cadastro.videoWeekday,
-    videoMonthDay: cadastro.videoMonthDay ?? prospection.videoMonthDay,
-    lastContactAt: latestDate(cadastro.lastContactAt, prospection.lastContactAt),
-    nextAction: cadastro.nextAction ?? prospection.nextAction,
-    nextActionDate: latestDate(cadastro.nextActionDate, prospection.nextActionDate),
-    commercialStatus: cadastro.commercialStatus ?? prospection.commercialStatus,
-    contactType: cadastro.contactType ?? prospection.contactType,
-    contractValue: cadastro.contractValue ?? prospection.contractValue,
-    notes: joinNotes(cadastro.notes, prospection.notes),
-    contractStatus: deriveContractStatus(cadastro.commercialStatus ?? prospection.commercialStatus),
-  };
-}
-
-function buildClientFromDashboard(row: Record<string, unknown>): ParsedClient | null {
-  const name = toText(cell(row, "Cliente / Anunciante"));
-  if (!name) return null;
-  const commercialStatus = toText(cell(row, "Situação"));
-  return {
-    name,
-    legalName: null,
-    tradeName: name,
-    cnpj: null,
-    address: null,
-    phone: toText(cell(row, "WhatsApp")),
-    email: null,
-    contactName: toText(cell(row, "Contato / Decisor")),
-    contactRole: null,
-    responsible: toText(cell(row, "Vendedor")),
-    offeredMediaType: null,
-    videoFrequency: "weekly",
-    videoWeekday: 1,
-    videoMonthDay: null,
-    lastContactAt: null,
-    nextAction: toText(cell(row, "Próxima Ação")),
-    contactFrequencyDays: 14,
-    nextActionDate: toDate(cell(row, "Data Agendada")),
-    commercialStatus,
-    contactType: null,
-    contractValue: toNumber(cell(row, "Valor Proposto")),
-    notes: toText(cell(row, "Histórico / Resumo da Visita")),
-    contractStatus: deriveContractStatus(commercialStatus),
-  };
-}
-
-export function parseDashboardClients(sheets: SheetMatrices): ParsedClient[] {
-  const rows = readTableUntilBlank(sheets, "dashboard", DASHBOARD_CLIENT_HEADERS);
-  const byName = new Map<string, ParsedClient>();
-  for (const row of rows) {
-    const parsed = buildClientFromDashboard(row);
-    if (!parsed) continue;
-    const key = normalizeName(parsed.name);
-    if (!byName.has(key)) byName.set(key, parsed);
-  }
-  return Array.from(byName.values());
 }
 
 export function parseClients(sheets: SheetMatrices): ParsedClient[] {
-  const dashboardClients = parseDashboardClients(sheets);
-  if (dashboardClients.length) return dashboardClients;
-
-  const cadastroRows = readSheet(sheets, "cadastro", CLIENT_HEADERS);
-  const prospectionRows = readSheet(sheets, "prospeccao", PROSPECTION_HEADERS);
-
   const byName = new Map<string, ParsedClient>();
-
-  for (const row of cadastroRows) {
-    const parsed = buildClientFromCadastro(row);
-    if (!parsed) continue;
-    const key = normalizeName(parsed.name);
-    if (!byName.has(key)) byName.set(key, parsed);
-  }
-
-  for (const row of prospectionRows) {
-    const parsed = buildClientFromProspection(row);
+  for (const row of collectClientRecords(sheets)) {
+    const parsed = buildClientFromAnyRow(row);
     if (!parsed) continue;
     const key = normalizeName(parsed.name);
     const existing = byName.get(key);
-    if (existing) byName.set(key, mergeClients(existing, parsed));
-    else byName.set(key, parsed);
+    byName.set(key, existing ? mergeClientRecords(existing, parsed) : parsed);
   }
-
   return Array.from(byName.values()).slice(0, IMPORT_LIMITS.maxClients);
 }
 
-function buildContractFromDashboard(row: Record<string, unknown>, today: Date): ParsedContract | null {
-  const clientName = toText(cell(row, "Cliente / Anunciante"));
+function sectionMatches(section: TableSection, expected: string[]): boolean {
+  return rowHeaderScore(section.labels, expected) >= Math.min(3, expected.length);
+}
+
+export function parseDashboardClients(sheets: SheetMatrices): ParsedClient[] {
+  const byName = new Map<string, ParsedClient>();
+  for (const section of getSections(sheets)) {
+    if (!sectionMatches(section, DASHBOARD_CLIENT_HEADERS)) continue;
+    for (const row of section.records) {
+      const parsed = buildClientFromAnyRow(row);
+      if (!parsed) continue;
+      const key = normalizeName(parsed.name);
+      const existing = byName.get(key);
+      byName.set(key, existing ? mergeClientRecords(existing, parsed) : parsed);
+    }
+  }
+  return Array.from(byName.values()).slice(0, IMPORT_LIMITS.maxClients);
+}
+
+function normalizeContractNumber(value: unknown): string | null {
+  const text = toText(value);
+  if (!text) return null;
+  const normalized = normalizeHeader(text);
+  if (!normalized) return null;
+  // "PI", "PI - CANCELADO" e afins não são números de contrato.
+  if (!/\d/.test(text) && /(^| )pi($| )/.test(normalized)) return null;
+  return text;
+}
+
+function buildContractFromAnyRow(
+  row: Record<string, unknown>,
+  options: ContractImportOptions,
+): ParsedContract | null {
+  const clientName = toText(
+    cell(row, "Cliente / Anunciante", "Cliente", "Anunciante"),
+  );
   if (!clientName) return null;
 
-  const rawNumber = toText(cell(row, "Nº PI / Contrato", "Número"));
-  const number = rawNumber && normalizeHeader(rawNumber) !== "pi" ? rawNumber : null;
-  const notes = toText(cell(row, "Ação Recomendada"));
-  const endDate = toDate(cell(row, "Término")) ?? today;
-  const startDate = addMonths(endDate, -1);
-  const visualStatus = normalizeHeader(toText(cell(row, "Status Visual")));
-  const cancelled = normalizeHeader(`${rawNumber ?? ""} ${notes ?? ""}`).includes("cancel") || visualStatus.includes("cancel");
+  const rawNumber = toText(
+    cell(
+      row,
+      "Nº Contrato / PI",
+      "Nº PI / Contrato",
+      "Número do Contrato",
+      "Número",
+      "Contrato",
+      "PI",
+    ),
+  );
+  const number = normalizeContractNumber(rawNumber);
+  const durationMonths = toInt(cell(row, "Duração (Meses)", "Duração", "Meses"));
+  const explicitStart = toDate(
+    cell(row, "Data de Início", "Início", "Inicio", "Data Início"),
+  );
+  const explicitEnd = toDate(
+    cell(
+      row,
+      "Data de Término (Auto)",
+      "Data Término",
+      "Data de Término",
+      "Término",
+      "Termino",
+      "Vigência",
+      "Vencimento",
+    ),
+  );
+  const today = todayUtc();
+  const fallbackMonths = Math.max(durationMonths ?? options.defaultMonths ?? 12, 1);
+  const startDate =
+    explicitStart ?? (explicitEnd ? addMonths(explicitEnd, -fallbackMonths) : today);
+  const endDate = explicitEnd ?? addMonths(startDate, fallbackMonths);
+  const startDateInferred = !explicitStart;
+  const endDateInferred = !explicitEnd;
+
+  const notes = toText(
+    cell(
+      row,
+      "Observações de Veiculação",
+      "Observações",
+      "Ação Recomendada",
+      "Histórico / Detalhes",
+      "Histórico",
+    ),
+  );
+  const visualStatus = normalizeHeader(toText(cell(row, "Status Visual", "Status")));
+  const cancelled = normalizeHeader(
+    `${rawNumber ?? ""} ${notes ?? ""} ${visualStatus}`,
+  ).includes("cancel");
   const days = diffDays(endDate, today) ?? 0;
-  const status = cancelled || days < 0 ? "expired" : days <= 30 || visualStatus.includes("perto") ? "near_expiry" : "active";
+  const status =
+    cancelled || days < 0
+      ? "expired"
+      : days <= 30 || visualStatus.includes("perto")
+        ? "near_expiry"
+        : "active";
 
   return {
     number,
     clientName,
-    sellerName: toText(cell(row, "Vendedor")),
-    program: null,
+    sellerName: toText(
+      cell(row, "Vendedor Responsável", "Vendedor", "Responsável"),
+    ),
+    program: toText(
+      cell(row, "Programa / Faixa", "Programa", "Produto / Programa", "Produto"),
+    ),
     startDate,
-    durationMonths: null,
+    startDateInferred,
+    durationMonths,
     endDate,
-    mediaType: toText(cell(row, "Formato Mídia")) ?? "Spot 30s",
-    insertionsPerDay: null,
-    insertionsPerMonth: null,
-    timeSlots: null,
-    value: null,
-    totalValue: null,
-    paymentInfo: null,
+    endDateInferred,
+    paymentStartDate: toDate(
+      cell(
+        row,
+        "Data de Início do Pagamento",
+        "Início do Pagamento",
+        "Data Início Pagamento",
+        "Data do Pagamento",
+      ),
+    ),
+    mediaType:
+      toText(cell(row, "Tipo de Mídia", "Formato Mídia", "Mídia", "Formato")) ??
+      "Spot 30s",
+    insertionsPerDay: toInt(
+      cell(row, "Qtd. Inserções / Dia", "Inserções / Dia"),
+    ),
+    insertionsPerMonth: toInt(
+      cell(row, "Total Inserções / Mês", "Inserções / Mês"),
+    ),
+    timeSlots: toText(cell(row, "Horários de Veiculação", "Horários")),
+    value: toNumber(
+      cell(
+        row,
+        "Valor Mensal (R$)",
+        "Valor Mensal",
+        "Valor Proposto (R$)",
+        "Valor Proposto",
+        "Valor",
+      ),
+    ),
+    totalValue: toNumber(
+      cell(row, "Valor Total / Valor Bruto", "Valor Total", "Valor Bruto"),
+    ),
+    paymentInfo: toText(
+      cell(row, "Pagamento / Vencimento", "Pagamento", "Vencimento"),
+    ),
     notes,
     status,
   };
 }
 
-export function parseDashboardContracts(sheets: SheetMatrices): ParsedContract[] {
-  const rows = readTableUntilBlank(sheets, "dashboard", DASHBOARD_CONTRACT_HEADERS);
-  const today = todayUtc();
-  const contracts: ParsedContract[] = [];
-  for (const row of rows) {
-    const parsed = buildContractFromDashboard(row, today);
-    if (parsed) contracts.push(parsed);
+function contractMergeKey(contract: ParsedContract): string {
+  if (contract.number) {
+    return `num:${normalizeName(contract.number)}|${normalizeName(contract.clientName)}`;
   }
-  return contracts;
+  return [
+    "row",
+    normalizeName(contract.clientName),
+    contract.startDate.toISOString().slice(0, 10),
+    contract.endDate.toISOString().slice(0, 10),
+    normalizeName(contract.mediaType),
+    normalizeName(contract.program ?? ""),
+    contract.value ?? "",
+    normalizeName(contract.notes ?? ""),
+  ].join("|");
 }
 
-export function parseContracts(sheets: SheetMatrices): ParsedContract[] {
-  const dashboardContracts = parseDashboardContracts(sheets);
-  if (dashboardContracts.length) return dashboardContracts;
+function mergeContractRecords(
+  existing: ParsedContract,
+  incoming: ParsedContract,
+): ParsedContract {
+  const useIncomingStart =
+    Boolean(existing.startDateInferred) && !incoming.startDateInferred;
+  const useIncomingEnd =
+    Boolean(existing.endDateInferred) && !incoming.endDateInferred;
+  return {
+    ...existing,
+    number: existing.number ?? incoming.number,
+    sellerName: existing.sellerName ?? incoming.sellerName,
+    program: existing.program ?? incoming.program,
+    startDate: useIncomingStart ? incoming.startDate : existing.startDate,
+    startDateInferred: useIncomingStart
+      ? incoming.startDateInferred
+      : existing.startDateInferred,
+    durationMonths: existing.durationMonths ?? incoming.durationMonths,
+    endDate: useIncomingEnd ? incoming.endDate : existing.endDate,
+    endDateInferred: useIncomingEnd
+      ? incoming.endDateInferred
+      : existing.endDateInferred,
+    paymentStartDate: existing.paymentStartDate ?? incoming.paymentStartDate,
+    mediaType:
+      existing.mediaType && existing.mediaType !== "Spot 30s"
+        ? existing.mediaType
+        : incoming.mediaType,
+    insertionsPerDay: existing.insertionsPerDay ?? incoming.insertionsPerDay,
+    insertionsPerMonth:
+      existing.insertionsPerMonth ?? incoming.insertionsPerMonth,
+    timeSlots: existing.timeSlots ?? incoming.timeSlots,
+    value: existing.value ?? incoming.value,
+    totalValue: existing.totalValue ?? incoming.totalValue,
+    paymentInfo: existing.paymentInfo ?? incoming.paymentInfo,
+    notes: joinNotes(existing.notes, incoming.notes),
+    status: existing.status,
+  };
+}
 
-  const rows = readSheet(sheets, "controle", CONTRACT_HEADERS);
-  const contracts: ParsedContract[] = [];
-  const today = todayUtc();
+export type ContractImportOptions = {
+  /** Meses usados quando a planilha não traz término nem duração. */
+  defaultMonths?: number;
+};
 
-  for (const row of rows) {
-    const clientName = toText(cell(row, "Cliente / Anunciante", "Cliente"));
-    if (!clientName) continue;
+/** Decisão do usuário para um item da revisão guiada. */
+export type ImportDecision = "import" | "skip" | "unknown";
 
-    const rawNumber = toText(cell(row, "Nº Contrato / PI", "Número"));
-    const number = rawNumber && normalizeHeader(rawNumber) !== "pi" ? rawNumber : null;
-    const durationMonths = toInt(cell(row, "Duração (Meses)"));
-    const startDate = toDate(cell(row, "Data de Início")) ?? today;
-    const explicitEnd = toDate(cell(row, "Data de Término (Auto)", "Data Término"));
-    const endDate = explicitEnd ?? addMonths(startDate, Math.max(durationMonths ?? 1, 1));
-    const notes = toText(cell(row, "Observações de Veiculação"));
-    const cancelled = normalizeHeader(`${rawNumber ?? ""} ${notes ?? ""}`).includes("cancel");
-    const days = diffDays(endDate, today) ?? 0;
-    const status = cancelled || days < 0 ? "expired" : days <= 30 ? "near_expiry" : "active";
+/** Correções feitas pelo usuário em um item da revisão. */
+export type ImportOverride = Record<string, string>;
 
-    contracts.push({
-      number,
-      clientName,
-      sellerName: toText(cell(row, "Vendedor Responsável", "Vendedor")),
-      program: toText(cell(row, "Programa / Faixa")),
-      startDate,
-      durationMonths,
-      endDate,
-      mediaType: toText(cell(row, "Tipo de Mídia")) ?? "Spot 30s",
-      insertionsPerDay: toInt(cell(row, "Qtd. Inserções / Dia")),
-      insertionsPerMonth: toInt(cell(row, "Total Inserções / Mês")),
-      timeSlots: toText(cell(row, "Horários de Veiculação")),
-      value: toNumber(cell(row, "Valor Mensal (R$)")),
-      totalValue: toNumber(cell(row, "Valor Total / Valor Bruto")),
-      paymentInfo: toText(cell(row, "Pagamento / Vencimento")),
-      notes,
-      status,
-    });
+export type ImportRunOptions = ContractImportOptions & {
+  /** Decisão por item (`client:0`, `contract:0`). Padrão: importar. */
+  decisions?: Record<string, ImportDecision>;
+  /** Valores corrigidos por item antes de importar. */
+  overrides?: Record<string, ImportOverride>;
+};
+
+export function parseContracts(
+  sheets: SheetMatrices,
+  options: ContractImportOptions = {},
+): ParsedContract[] {
+  const byKey = new Map<string, ParsedContract>();
+  for (const row of collectContractRecords(sheets)) {
+    const parsed = buildContractFromAnyRow(row, options);
+    if (!parsed) continue;
+    const key = contractMergeKey(parsed);
+    const existing = byKey.get(key);
+    byKey.set(key, existing ? mergeContractRecords(existing, parsed) : parsed);
   }
+  return Array.from(byKey.values()).slice(0, IMPORT_LIMITS.maxContracts);
+}
 
-  return contracts.slice(0, IMPORT_LIMITS.maxContracts);
+export function parseDashboardContracts(
+  sheets: SheetMatrices,
+  options: ContractImportOptions = {},
+): ParsedContract[] {
+  const byKey = new Map<string, ParsedContract>();
+  for (const section of getSections(sheets)) {
+    if (!sectionMatches(section, DASHBOARD_CONTRACT_HEADERS)) continue;
+    for (const row of section.records) {
+      const parsed = buildContractFromAnyRow(row, options);
+      if (!parsed) continue;
+      const key = contractMergeKey(parsed);
+      const existing = byKey.get(key);
+      byKey.set(key, existing ? mergeContractRecords(existing, parsed) : parsed);
+    }
+  }
+  return Array.from(byKey.values()).slice(0, IMPORT_LIMITS.maxContracts);
 }
 
 function eventTypeFromLabel(label: string | null): ParsedEvent["type"] {
@@ -722,7 +1044,7 @@ function eventTypeFromLabel(label: string | null): ParsedEvent["type"] {
 }
 
 export function parseEvents(sheets: SheetMatrices): ParsedEvent[] {
-  const rows = readSheet(sheets, "calendario", CALENDAR_HEADERS);
+  const rows = collectEventRecords(sheets);
   const events: ParsedEvent[] = [];
 
   for (const row of rows) {

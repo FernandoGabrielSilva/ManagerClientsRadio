@@ -47,10 +47,6 @@ type ClientLike = {
   contractStatus?: string | null;
 };
 
-function clientVideoFrequency(client: ClientLike): "weekly" | "monthly" {
-  return videoFrequencyFromValue(client.videoFrequency);
-}
-
 type ContractLike = {
   number?: string | null;
   clientName: string;
@@ -96,6 +92,10 @@ function nextReturn(client: ClientLike): string {
   const last = toDate(client.lastContactAt);
   if (!last) return "";
   return formatDateBR(addDays(last, client.contactFrequencyDays ?? 14));
+}
+
+function clientVideoFrequency(client: ClientLike): "weekly" | "monthly" {
+  return videoFrequencyFromValue(client.videoFrequency);
 }
 
 function isCancelled(contract: ContractLike): boolean {

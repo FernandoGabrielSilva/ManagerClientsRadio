@@ -56,7 +56,7 @@ export function BackgroundJobStatus({ jobId, onDone }: { jobId: string; onDone?:
 
   return (
     <div className="space-y-2 rounded-md border p-3">
-      <div className="flex items-center justify-between gap-2 text-sm">
+      <div className="flex items-center gap-2 text-sm">
         <span className="font-medium">{job.title}</span>
         <span className="text-muted-foreground">{pct}%</span>
       </div>

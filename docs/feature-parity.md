@@ -46,13 +46,13 @@ Documento de referência para garantir que módulos com funcionalidades semelhan
 - Busca usa o status calculado (`contractStatus`), programa e observações, não o status persistido cru.
 - Coluna **Dias (pagamento)** exibe quantos dias faltam para o próximo `ContractPayment` pendente (não para o término do contrato).
 - Coluna **Status** reflete o pagamento mensal: `No prazo`, `Dia do pagamento`, `Atrasado`, `Pago com atraso`, `Pago`; contratos marcados manualmente como concluídos permanecem `Concluído`. O status usa sempre a **parcela pendente mais antiga** (nunca uma parcela já paga), então um contrato com próximo pagamento em 1 dia mostra `No prazo`.
-- Pagamentos mensais gerados a partir de `startDate`/`endDate` e do valor mensal (`Contract.value`).
+- Pagamentos mensais gerados a partir de `paymentStartDate`/`endDate` e do valor mensal (`Contract.value`); sem `paymentStartDate`, usa `startDate`.
 - Pagamentos pendentes aparecem no calendário/agenda (`EventType.payment`) e nas ações pendentes do dashboard; ao confirmar ou marcar atraso, eventos e Google Calendar são sincronizados. Pagamentos não geram lembretes.
 - Exportar Excel e PDF; importar planilha completa (contratos a partir do dashboard).
 - Criar via dialog (`/contracts/new` redireciona para `/contracts`).
 - Editar via dialog.
 - Detalhe em cards; upload de PDF; lista de pagamentos com **Confirmar pagamento**, **Pago com atraso** e **Marcar pendente**.
-- Formulário com máscara de moeda; datas de pagamento digitadas em `DD/MM/AAAA`; aceita `onCancel`.
+- Formulário com máscara de moeda; **Data de Início do Contrato** no bloco principal, **Data de Início do Pagamento** e **Data de Término** em Pagamentos, todas em `DD/MM/AAAA`. Não há campo de duração em meses; término vazio calcula 12 meses a partir do início do pagamento.
 
 ### Lembretes (`/reminders`)
 - Coluna **Status** (badge): Pendente, Concluído.
@@ -85,7 +85,8 @@ Documento de referência para garantir que módulos com funcionalidades semelhan
 
 ### Raysse Bot (`/assistant`)
 - Chat com página dedicada e widget flutuante minimizável no canto inferior direito (oculto em `/assistant` e controlado por `botWidgetEnabled`).
-- Respostas em português com base em clientes, contratos e lembretes do usuário, em modo somente leitura.
+- Respostas em português com base em clientes, contratos e lembretes do usuário, em modo somente leitura para perguntas.
+- Anexo de planilha no chat: leitura local, análise prévia com contagens, avisos e duplicados, classificação de clientes/contratos por seções e cabeçalhos (inclusive contratos sem número de PI), eventos importados automaticamente, revisão guiada item por item (mostra a linha, permite importar/não importar/não sei/corrigir todos os campos do site e voltar), opção **Importar tudo de uma vez**, confirmação explícita e importação via job em segundo plano; contratos importados geram parcelas mensais e eventos de pagamento.
 - Configuração na aba `Raysse Bot` de `/settings?tab=bot`: nome do assistente, preferências de resposta e exibição do widget.
 - Provedor compatível com OpenAI configurado por `AI_API_KEY`/`AI_BASE_URL`/`AI_MODEL`; sem chave, a UI explica como configurar.
 - Limite de 20 mensagens por minuto por usuário.

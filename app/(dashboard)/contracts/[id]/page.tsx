@@ -34,6 +34,7 @@ export default async function ContractDetailPage({
   const c = contract as typeof contract & { status?: string; paymentDay?: number | null; paymentMonths?: number | null; paymentIndeterminate?: boolean; paymentAmount?: number | null };
   const days = paymentDays(payments) ?? daysUntil(new Date(contract.endDate));
   const status = resolveContractStatus({ status: c.status, endDate: contract.endDate, payments });
+  const paymentStart = c.paymentStartDate ?? contract.startDate;
   return (
     <div className="space-y-6">
       <Breadcrumb items={[{ label: "Contratos", href: contractsHref }, { label: `Contrato ${contract.number ?? contract.id.slice(0, 8)}` }]} />
@@ -47,7 +48,6 @@ export default async function ContractDetailPage({
         <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Status</CardTitle></CardHeader><CardContent><Badge>{status}</Badge></CardContent></Card>
         <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Produto / Programa</CardTitle></CardHeader><CardContent>{contract.program ?? "—"}</CardContent></Card>
         <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Dias até o próximo pagamento</CardTitle></CardHeader><CardContent>{days}</CardContent></Card>
-        <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Duração</CardTitle></CardHeader><CardContent>{contract.durationMonths ? `${contract.durationMonths} mês(es)` : "—"}</CardContent></Card>
         <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Início</CardTitle></CardHeader><CardContent>{formatDate(contract.startDate)}</CardContent></Card>
         <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Término</CardTitle></CardHeader><CardContent>{formatDate(contract.endDate)}</CardContent></Card>
         <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Tipo de Mídia</CardTitle></CardHeader><CardContent>{contract.mediaType}</CardContent></Card>
@@ -57,7 +57,7 @@ export default async function ContractDetailPage({
         <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Valor Mensal</CardTitle></CardHeader><CardContent>{contract.value != null ? `R$ ${contract.value.toLocaleString("pt-BR")}` : "—"}</CardContent></Card>
         <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Valor Total / Bruto</CardTitle></CardHeader><CardContent>{contract.totalValue != null ? `R$ ${contract.totalValue.toLocaleString("pt-BR")}` : "—"}</CardContent></Card>
         <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Pagamento / Vencimento</CardTitle></CardHeader><CardContent>{contract.paymentInfo ?? "—"}</CardContent></Card>
-        <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Config. pagamento</CardTitle></CardHeader><CardContent className="text-sm text-muted-foreground">{`Todo dia ${new Date(contract.startDate).getUTCDate()} · ${contract.value != null ? `R$ ${Number(contract.value).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "sem valor mensal"} · de ${formatDate(contract.startDate)} até ${formatDate(contract.endDate)}`}</CardContent></Card>
+        <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Config. pagamento</CardTitle></CardHeader><CardContent className="text-sm text-muted-foreground">{`Todo dia ${new Date(paymentStart).getUTCDate()} · ${contract.value != null ? `R$ ${Number(contract.value).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "sem valor mensal"} · de ${formatDate(paymentStart)} até ${formatDate(contract.endDate)}`}</CardContent></Card>
       </div>
       {contract.notes && (
         <Card><CardHeader><CardTitle className="text-sm">Observações de Veiculação</CardTitle></CardHeader><CardContent className="text-sm whitespace-pre-wrap">{contract.notes}</CardContent></Card>

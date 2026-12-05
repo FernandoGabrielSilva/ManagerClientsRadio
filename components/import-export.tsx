@@ -7,6 +7,7 @@ import { Upload, Download, FileSpreadsheet } from "lucide-react";
 import { exportStyledXlsx, exportStyledWorkbook } from "@/lib/export-excel";
 import { buildWorkbookSheets } from "@/lib/export-workbook";
 import { getWorkbookExportDataAction } from "@/app/actions/spreadsheet";
+import { parseWorkbookFile } from "@/lib/workbook-client";
 import { toast } from "@/components/ui/toast";
 
 type StyledExportProps = {
@@ -179,30 +180,7 @@ export function WorkbookImportButton({
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024;
-      const MAX_SHEETS = 20;
-      const MAX_ROWS = 5000;
-      const MAX_COLS = 120;
-      if (file.size > MAX_IMPORT_FILE_BYTES) {
-        toast.add({ type: "error", title: "Arquivo muito grande", description: "Limite de 5 MB para importação." });
-        return;
-      }
-      const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: "array", cellDates: true, dense: true });
-      const sheets: Record<string, unknown[][]> = {};
-      let totalCells = 0;
-      for (const name of wb.SheetNames.slice(0, MAX_SHEETS)) {
-        const ws = wb.Sheets[name];
-        if (!ws) continue;
-        const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null, raw: true }) as unknown[][];
-        const limited = rows.slice(0, MAX_ROWS).map((r) => {
-          const row = Array.isArray(r) ? r.slice(0, MAX_COLS) : [];
-          totalCells += row.length;
-          return row;
-        });
-        if (totalCells > MAX_SHEETS * MAX_ROWS * 40) throw new Error("Planilha excede o limite de tamanho");
-        sheets[name.slice(0, 120)] = JSON.parse(JSON.stringify(limited)) as unknown[][];
-      }
+      const sheets = await parseWorkbookFile(file);
       await onImport(sheets);
     } catch (error) {
       toast.add({ type: "error", title: "Não foi possível importar", description: error instanceof Error ? error.message : "Erro inesperado." });
